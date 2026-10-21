@@ -1,15 +1,16 @@
 "use client";
 
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { RevealGroup, RevealItem } from "@/components/reveal";
 import { SectionHeading } from "@/components/section-heading";
-import { skills } from "@/data/profile";
+import { type Locale, skills } from "@/data/profile";
 
 const categoryKeys = ["languages", "frontend", "backend", "tools"] as const;
 
 export function Skills() {
   const t = useTranslations("skills");
   const tCategories = useTranslations("skills.categories");
+  const locale = useLocale() as Locale;
 
   return (
     <section id="skills" className="mx-auto max-w-6xl px-6 py-28">
@@ -25,7 +26,7 @@ export function Skills() {
               {tCategories(key)}
             </h3>
             <ul className="mt-4 flex flex-wrap gap-2">
-              {skills[key].map((skill) => (
+              {skills[locale][key].map((skill) => (
                 <li
                   key={skill}
                   className="rounded-full border border-border px-3 py-1.5 text-sm text-foreground/85"

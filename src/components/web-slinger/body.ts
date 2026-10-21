@@ -27,6 +27,9 @@ import { pandaEmblemTexture, suitTexture } from "./textures";
 
 export const HIP_HEIGHT = 0.95;
 
+// Liseré de contre-jour, teinté par le panneau actif (piloté par le Director).
+export const heroRim = { value: new Color(0, 0, 0) };
+
 type V3 = [number, number, number];
 
 type BoneSpec = { name: string; parent?: string; pos: V3; bind?: V3 };
@@ -435,11 +438,11 @@ function suitMaterial(bones: Map<string, Bone>, envMap: Texture | null) {
     vertexColors: true,
     roughness: 0.62,
     metalness: 0.04,
-    sheen: 0.35,
-    sheenRoughness: 0.5,
-    sheenColor: new Color("#5d6275"),
+    sheen: 0.25,
+    sheenRoughness: 0.45,
+    sheenColor: new Color("#3a3f52"),
     envMap,
-    envMapIntensity: 0.22,
+    envMapIntensity: 0.18,
   });
   material.userData.textures = [web, emblem];
   material.onBeforeCompile = (shader) => {
@@ -449,6 +452,7 @@ function suitMaterial(bones: Map<string, Bone>, envMap: Texture | null) {
       uChest: { value: chest },
       uHead: { value: head },
       uShield: { value: new Vector2(shieldBottom, shieldTop) },
+      uRim: heroRim,
     });
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vRest;\nvarying vec3 vRestN;")
@@ -464,6 +468,7 @@ uniform sampler2D uEmblem;
 uniform vec3 uChest;
 uniform vec3 uHead;
 uniform vec2 uShield;
+uniform vec3 uRim;
 
 float ellipseMask(vec2 p, float angle, vec2 radii) {
   p = mat2(cos(angle), -sin(angle), sin(angle), cos(angle)) * p;
@@ -499,7 +504,10 @@ tri /= (tri.x + tri.y + tri.z);
 float webLine = texture2D(uWeb, vRest.zy * 3.4).r * tri.x
   + texture2D(uWeb, vRest.xz * 3.4).r * tri.y
   + texture2D(uWeb, vRest.xy * 3.4).r * tri.z;
-diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.6 + 0.1, webLine * 0.45);
+// Motif de toile discret, gris anthracite sur le tissu noir.
+float luma = dot(diffuseColor.rgb, vec3(0.333));
+// Le blanc (tête, plastron) reste lisse comme sur le concept.
+diffuseColor.rgb += 0.022 * webLine * (1.0 - smoothstep(0.1, 0.3, luma));
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.38, 0.39, 0.43), seam * 0.85);
 
 // Emblèmes : projection plane avant / arrière sur le plastron.
@@ -535,7 +543,11 @@ if (restN.z > 0.15 && vRest.z > uHead.z + 0.02 && vRest.y > uHead.y + 0.1) {
       )
       .replace(
         "#include <emissivemap_fragment>",
-        "#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(0.8, 0.88, 1.0) * lens * 0.8;",
+        `#include <emissivemap_fragment>
+totalEmissiveRadiance += vec3(0.8, 0.88, 1.0) * lens * 0.8;
+// Contre-jour : liseré coloré sur les bords de la silhouette.
+float rimF = pow(clamp(1.0 - abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0), 4.0);
+totalEmissiveRadiance += uRim * rimF;`,
       );
   };
   return material;

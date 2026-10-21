@@ -3,6 +3,7 @@
 import { useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import {
+  Color,
   MathUtils,
   Matrix4,
   type Group,
@@ -12,15 +13,23 @@ import {
   Quaternion,
   Vector3,
 } from "three";
+import { heroRim } from "./body";
 import { HIP_HEIGHT, type HeroRig, resolveRig } from "./hero";
-import type { CityLayout, Stop } from "./layout";
+import { type CityLayout, STREET_HALF, type Stop } from "./layout";
 import { blendPoses, emptyPose, JOINTS, POSES } from "./poses";
 import { useSlingerStore } from "./store";
 import { buildSwing, type Swing, swingPhase } from "./swing";
+import { paletteFor } from "./textures";
+import { webUniforms } from "./web";
 
 const UP = new Vector3(0, 1, 0);
 const X_AXIS = new Vector3(1, 0, 0);
 const HERO_SCALE = 1.15;
+const RIM_INTENSITY = 170;
+const WHITE = new Color(1, 1, 1);
+// Plan d'ouverture (voir aussi la position initiale de la caméra dans scene.tsx).
+export const INTRO_CAM = new Vector3(2, 47, 108);
+const INTRO_LOOK = new Vector3(0, 72, -220);
 
 const smooth = (x: number) => {
   const t = MathUtils.clamp(x, 0, 1);
@@ -75,6 +84,8 @@ function createScratch() {
     foot: new Vector3(),
     footR: new Vector3(),
     rimTarget: new Vector3(),
+    tint: new Color(),
+    rimColor: new Color(),
   };
 }
 
@@ -86,11 +97,17 @@ export function Director({ layout, heroRef, webRef, rimLightRef, keyLightRef }: 
   const sim = useRef({
     current: 0,
     to: 0,
-    swing: buildSwing(layout.intro.from, layout.stops[0].perch, layout.intro.anchor) as Swing | null,
+    // Le premier swing prend son temps : c'est le plan d'ouverture.
+    swing: { ...buildSwing(layout.intro.from, layout.stops[0].perch, layout.intro.anchor), duration: 4.4 } as Swing | null,
     intro: true,
     elapsed: 0,
     sinceLanding: 0,
-    lookTarget: new Vector3(0, 40, -40),
+    // Effets de caméra : ouverture du champ en vitesse, roulis, secousse.
+    fovKick: 0,
+    roll: 0,
+    shake: 0,
+    landed: false,
+    lookTarget: INTRO_LOOK.clone(),
     forward: new Vector3(0, 0, -1),
   });
 
@@ -145,6 +162,16 @@ export function Director({ layout, heroRef, webRef, rimLightRef, keyLightRef }: 
       scratch.vel.subVectors(scratch.ahead, scratch.behind);
 
       const { phase, local } = swingPhase(swing, u);
+      const fast = phase === "swing" || phase === "flip";
+      s.fovKick += ((fast ? 1 : 0) - s.fovKick) * (1 - Math.exp(-dt * 4));
+      // Roulis vers le côté de la toile, au plus fort de l'arc.
+      const side = Math.sign(scratch.foot.subVectors(swing.anchor, scratch.pos).dot(scratch.footR.crossVectors(UP, s.forward)));
+      const rollTarget = phase === "swing" ? -0.07 * side * Math.sin(Math.PI * local) : 0;
+      s.roll += (rollTarget - s.roll) * (1 - Math.exp(-dt * 5));
+      if (phase === "land" && !s.landed) {
+        s.landed = true;
+        s.shake = 1;
+      }
       const ropeUp = scratch.up.copy(swing.anchor).sub(scratch.pos).normalize();
       let upBlend = 0;
       let flipAngle = 0;
@@ -156,6 +183,17 @@ export function Director({ layout, heroRef, webRef, rimLightRef, keyLightRef }: 
         upBlend = local;
       } else if (phase === "swing") {
         blendPoses(POSES.jump, POSES.swing, smooth(local * 3), pose);
+        // Balancier : les jambes accompagnent le pendule, le dos se cambre au
+        // point bas puis le corps se groupe avant le lâcher.
+        const arc = Math.sin(local * Math.PI);
+        const kick = Math.sin(local * Math.PI * 2);
+        pose.spine[0] -= 0.25 * arc;
+        pose.chest[0] -= 0.15 * arc;
+        pose.hipL[0] += 0.45 * kick - 0.3 * arc;
+        pose.hipR[0] += -0.3 * kick + 0.35 * arc;
+        pose.kneeL[0] += 0.4 * Math.max(kick, 0);
+        pose.kneeR[0] += 0.5 * arc;
+        pose.shoulderL[2] += 0.25 * arc;
         groundWeight = 0;
         upBlend = 1;
         webVisible = true;
@@ -191,6 +229,7 @@ export function Director({ layout, heroRef, webRef, rimLightRef, keyLightRef }: 
       root.quaternion.slerp(scratch.q, 1 - Math.exp(-dt * 18));
 
       if (t >= 1) {
+        s.landed = false;
         s.swing = null;
         s.intro = false;
         s.current = s.to;
@@ -198,6 +237,8 @@ export function Director({ layout, heroRef, webRef, rimLightRef, keyLightRef }: 
         store.set({ index: s.current, swinging: store.get().target !== s.current });
       }
     } else {
+      s.fovKick *= Math.exp(-dt * 4);
+      s.roll *= Math.exp(-dt * 5);
       // --- Perché : réception qui se relâche puis respiration ------------
       s.sinceLanding += dt;
       blendPoses(POSES.land, POSES.perch, smooth(s.sinceLanding / 0.7), pose);
@@ -241,14 +282,17 @@ export function Director({ layout, heroRef, webRef, rimLightRef, keyLightRef }: 
         webMesh.position.copy(scratch.hand);
         webMesh.quaternion.setFromUnitVectors(UP, toAnchor.normalize());
         webMesh.scale.set(1, length, 1);
+        webUniforms.uLength.value = length;
+        webUniforms.uSlack.value = 1 - webExtend;
       }
     }
 
     // --- Caméra ----------------------------------------------------------
     const aspect = state.size.width / state.size.height;
     const vFov = aspect >= 1 ? 42 : Math.min(76, MathUtils.radToDeg(2 * Math.atan(Math.tan(MathUtils.degToRad(29)) / aspect)));
-    if (Math.abs(camera.fov - vFov) > 0.01) {
-      camera.fov = vFov;
+    const fov = vFov + s.fovKick * 9;
+    if (Math.abs(camera.fov - fov) > 0.01) {
+      camera.fov = fov;
       camera.updateProjectionMatrix();
     }
 
@@ -256,13 +300,21 @@ export function Director({ layout, heroRef, webRef, rimLightRef, keyLightRef }: 
     let follow = 1;
     if (s.swing) {
       const t = Math.min(s.elapsed / s.swing.duration, 1);
-      follow = s.intro ? smooth((t - 0.45) / 0.55) : smooth((t - 0.72) / 0.28);
-      // Caméra de poursuite : derrière et au-dessus du héros.
-      const chasePos = scratch.camPos
-        .copy(root.position)
-        .addScaledVector(s.forward, -9)
-        .addScaledVector(UP, 3.2);
-      const chaseTarget = scratch.hand.copy(root.position).addScaledVector(s.forward, 6).addScaledVector(UP, 1);
+      follow = s.intro ? smooth((t - 0.55) / 0.45) : smooth((t - 0.72) / 0.28);
+      const chasePos = scratch.camPos;
+      const chaseTarget = scratch.hand;
+      if (s.intro) {
+        // Plan d'ouverture : au milieu de l'avenue, regard vers l'horizon ;
+        // le héros surgit au-dessus de la caméra et file vers les toits.
+        chasePos.copy(INTRO_CAM).addScaledVector(UP, t * 6).z -= t * 26;
+        chaseTarget.copy(INTRO_LOOK).lerp(root.position, 0.4 + 0.3 * t);
+      } else {
+        // Caméra de poursuite : derrière et au-dessus du héros.
+        chasePos.copy(root.position).addScaledVector(s.forward, -9).addScaledVector(UP, 3.2);
+        // Reste dans le volume de l'avenue : sinon la caméra rase les façades.
+        chasePos.x = MathUtils.clamp(chasePos.x, -STREET_HALF + 2, STREET_HALF - 2);
+        chaseTarget.copy(root.position).addScaledVector(s.forward, 6).addScaledVector(UP, 1);
+      }
       chasePos.lerp(framing.position, follow);
       chaseTarget.lerp(framing.target, follow);
       framing.position.copy(chasePos);
@@ -273,10 +325,18 @@ export function Director({ layout, heroRef, webRef, rimLightRef, keyLightRef }: 
     const right = scratch.x.copy(landingForward).cross(UP).normalize();
     framing.position.addScaledVector(right, state.pointer.x * 0.35).addScaledVector(UP, state.pointer.y * 0.2);
 
-    const camSpeed = s.swing ? (s.intro ? 1.6 : 3.2) : 2.4;
+    const camSpeed = s.swing ? (s.intro ? 2.6 : 3.2) : 2.4;
     camera.position.lerp(framing.position, 1 - Math.exp(-dt * camSpeed));
     s.lookTarget.lerp(framing.target, 1 - Math.exp(-dt * (camSpeed + 0.8)));
+    // Secousse à la réception, amortie.
+    s.shake *= Math.exp(-dt * 5);
+    if (s.shake > 0.001) {
+      const time = state.clock.elapsedTime;
+      camera.position.y += Math.sin(time * 43) * 0.09 * s.shake;
+      camera.position.addScaledVector(right, Math.sin(time * 31 + 1.3) * 0.06 * s.shake);
+    }
     camera.lookAt(s.lookTarget);
+    if (s.roll) camera.rotateZ(s.roll);
 
     // Lumière d'appoint portée par la caméra : le dos du héros reste lisible.
     const key = keyLightRef.current;
@@ -289,8 +349,17 @@ export function Director({ layout, heroRef, webRef, rimLightRef, keyLightRef }: 
         .copy(destination.billboard.center)
         .lerp(destination.perch, 0.35)
         .addScaledVector(UP, -2);
-      rim.position.lerp(scratch.rimTarget, 1 - Math.exp(-dt * 2));
+      // Éteinte pendant le trajet (elle frôlerait les façades), rallumée
+      // à l'approche du panneau suivant.
+      const on = s.swing ? follow : 1;
+      rim.intensity += (RIM_INTENSITY * on - rim.intensity) * (1 - Math.exp(-dt * 4));
+      rim.position.lerp(scratch.rimTarget, 1 - Math.exp(-dt * (on < 0.5 ? 8 : 2)));
+      // Lumière de l'écran : blanc teinté de la couleur du panneau.
+      rim.color.lerp(scratch.rimColor.set(paletteFor(s.swing ? s.to : s.current)[0]).lerp(WHITE, 0.55), 1 - Math.exp(-dt * 2));
     }
+    // Contre-jour aux couleurs du panneau visé, plus marqué une fois posé.
+    const tint = scratch.tint.set(paletteFor(s.swing ? s.to : s.current)[0]).multiplyScalar(s.swing ? 0.15 : 0.45);
+    heroRim.value.lerp(tint, 1 - Math.exp(-dt * 3));
   });
 
   return null;

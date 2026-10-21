@@ -91,9 +91,11 @@ function ProjectCard({ slide, index, total }: { slide: Slide; index: number; tot
           <a href={siteConfig.github} target="_blank" rel="noreferrer" aria-label="GitHub" className="rounded-full border border-white/15 p-2.5 text-muted transition-colors hover:text-foreground">
             <Github size={16} />
           </a>
-          <a href={siteConfig.linkedin} target="_blank" rel="noreferrer" aria-label="LinkedIn" className="rounded-full border border-white/15 p-2.5 text-muted transition-colors hover:text-foreground">
-            <Linkedin size={16} />
-          </a>
+          {siteConfig.linkedin && (
+            <a href={siteConfig.linkedin} target="_blank" rel="noreferrer" aria-label="LinkedIn" className="rounded-full border border-white/15 p-2.5 text-muted transition-colors hover:text-foreground">
+              <Linkedin size={16} />
+            </a>
+          )}
         </div>
       </div>
     );

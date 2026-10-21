@@ -1,14 +1,14 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { Handshake, MapPin, RefreshCcw } from "lucide-react";
+import { Bot, MapPin, RefreshCcw } from "lucide-react";
 import { Reveal, RevealGroup, RevealItem } from "@/components/reveal";
 import { SectionHeading } from "@/components/section-heading";
 import { highlights, yearsOfExperience } from "@/data/profile";
 
 const icons = {
   refresh: RefreshCcw,
-  handshake: Handshake,
+  bot: Bot,
 };
 
 export function About() {

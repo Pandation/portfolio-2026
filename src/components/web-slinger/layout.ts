@@ -27,6 +27,8 @@ export type Block = {
   z1: number;
   height: number;
   waterTower?: boolean;
+  // Rôle dans la mise en scène : décide du style et du mobilier de toit.
+  role: "perch" | "billboard" | "tower" | "fill" | "skyline";
 };
 
 export type Billboard = {
@@ -69,6 +71,7 @@ function streetBlock(
   zB: number,
   depth: number,
   height: number,
+  role: Block["role"],
   extra?: Partial<Block>,
 ): Block {
   const inner = side * STREET_HALF;
@@ -79,6 +82,7 @@ function streetBlock(
     z0: Math.min(zA, zB),
     z1: Math.max(zA, zB),
     height,
+    role,
     ...extra,
   };
 }
@@ -98,12 +102,12 @@ export function buildLayout(count: number): CityLayout {
     const h = heightOf(i);
 
     // Immeuble perchoir.
-    required.push(streetBlock(s, z + 7, z - 7, 18, h, { waterTower: true }));
+    required.push(streetBlock(s, z + 7, z - 7, 18, h, "perch", { waterTower: true }));
     const perch = new Vector3(s * PERCH_EDGE, h + LEDGE_HEIGHT, z - 6);
 
     // Immeuble d'en face, plus bas, qui porte le panneau.
     const roof = h - 5;
-    required.push(streetBlock(-s as Side, z - 14, z - 37, 24, roof));
+    required.push(streetBlock(-s as Side, z - 14, z - 37, 24, roof, "billboard"));
     const center = new Vector3(-s * 21, roof + 3 + BILLBOARD_HEIGHT / 2, z - 25.5);
     const yaw = Math.atan2(perch.x - center.x, perch.z - center.z);
 
@@ -112,7 +116,7 @@ export function buildLayout(count: number): CityLayout {
     // Tour d'accroche vers l'arrêt suivant, du même côté que le perchoir.
     if (i < count - 1) {
       const top = Math.max(h, heightOf(i + 1));
-      required.push(streetBlock(s, z - 15, z - 37, 20, top + 58));
+      required.push(streetBlock(s, z - 15, z - 37, 20, top + 58, "tower"));
       anchors.push(new Vector3(s * STREET_HALF, top + 42, z - 26));
     }
   }
@@ -121,7 +125,7 @@ export function buildLayout(count: number): CityLayout {
   // tour placée juste avant le premier perchoir.
   const s0 = sideOf(0);
   const h0 = heightOf(0);
-  required.push(streetBlock(s0, 9, 30, 20, h0 + 70));
+  required.push(streetBlock(s0, 9, 30, 20, h0 + 70, "tower"));
   const intro = {
     from: new Vector3(-s0 * 3, h0 + 30, 70),
     anchor: new Vector3(s0 * STREET_HALF, h0 + 52, 18),
@@ -149,7 +153,7 @@ export function buildLayout(count: number): CityLayout {
           }
         }
         blocks.push(
-          streetBlock(side, cursor, cursor - depth, 14 + rand() * 20, height, {
+          streetBlock(side, cursor, cursor - depth, 14 + rand() * 20, height, "fill", {
             waterTower: rand() < 0.3,
           }),
         );
@@ -178,6 +182,7 @@ export function buildLayout(count: number): CityLayout {
           z0: z - depth,
           z1: z,
           height: minH + rand() * (maxH - minH),
+          role: "skyline",
         });
         z -= depth + 3 + rand() * 6;
       }

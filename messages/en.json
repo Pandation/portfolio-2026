@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "Alex Moreau — Full-Stack Developer",
-    "description": "Portfolio of Alex Moreau, a full-stack developer specialized in React, Node.js and cloud architectures."
+    "title": "Florian Baumes — AI Full-Stack Developer",
+    "description": "Portfolio of Florian Baumes, an AI full-stack developer near Montpellier, France: evolving, maintaining and redesigning SaaS products and ERPs, agentic workflows."
   },
   "nav": {
     "about": "About",
@@ -14,8 +14,8 @@
   "hero": {
     "eyebrow": "Available for new opportunities",
     "greeting": "Hi, I'm",
-    "role": "Full-Stack Developer",
-    "pitch": "I build fast, accessible and polished web applications, from early prototypes all the way to production.",
+    "role": "AI Full-Stack Developer",
+    "pitch": "I evolve, maintain and redesign SaaS products and ERPs, and I automate development with agentic workflows.",
     "ctaProjects": "View my work",
     "ctaContact": "Get in touch",
     "scroll": "Scroll"
@@ -23,12 +23,12 @@
   "about": {
     "title": "About",
     "kicker": "Who I am",
-    "paragraph1": "I'm a full-stack developer passionate about building performant, elegant web experiences — comfortable working on backend architecture as well as the interface details that matter to end users.",
-    "paragraph2": "Curious and autonomous, I like understanding the business context before writing code, and I care deeply about quality, performance and accessibility in everything I ship.",
-    "location": "Based in Paris, France — open to remote",
+    "paragraph1": "A full-stack developer since 2021, I specialize in evolving, maintaining and redesigning SaaS products and ERPs with Next.js, NestJS, React, Angular or ASP.NET, working on architecture as much as on the interface.",
+    "paragraph2": "Self-taught and autonomous, I adapt quickly. Rigorous, detail-oriented, curious and energetic, I build AI into the way I work: Claude Code, Cursor and autonomous agents that plan, code and review.",
+    "location": "Near Montpellier, France — remote or on-site",
     "statsYears": "years of experience",
-    "highlightMaintenance": "Specialized in evolving and maintaining existing web products",
-    "highlightRelationship": "Long-term client relationships, from early scoping to ongoing support"
+    "highlightMaintenance": "Specialized in evolving, maintaining and redesigning SaaS products and ERPs",
+    "highlightAgentic": "Agentic workflows: autonomous agents that create, plan, code and review tickets"
   },
   "experience": {
     "title": "Experience",
@@ -51,7 +51,7 @@
       "languages": "Languages",
       "frontend": "Frontend",
       "backend": "Backend",
-      "tools": "Tools & Cloud"
+      "tools": "AI & practices"
     }
   },
   "contact": {
@@ -60,7 +60,7 @@
     "heading": "Got a project in mind?",
     "paragraph": "I'm currently looking for new opportunities. Feel free to reach out, I usually reply quickly.",
     "emailCta": "Send an email",
-    "location": "Paris, France"
+    "location": "Montpellier, France"
   },
   "footer": {
     "rights": "All rights reserved.",

@@ -42,15 +42,17 @@ export function Contact() {
             >
               <Github size={18} />
             </a>
-            <a
-              href={siteConfig.linkedin}
-              target="_blank"
-              rel="noreferrer"
-              className="rounded-full border border-border p-3 text-muted transition-colors hover:border-accent hover:text-accent"
-              aria-label="LinkedIn"
-            >
-              <Linkedin size={18} />
-            </a>
+            {siteConfig.linkedin && (
+              <a
+                href={siteConfig.linkedin}
+                target="_blank"
+                rel="noreferrer"
+                className="rounded-full border border-border p-3 text-muted transition-colors hover:border-accent hover:text-accent"
+                aria-label="LinkedIn"
+              >
+                <Linkedin size={18} />
+              </a>
+            )}
           </div>
 
           <p className="flex items-center gap-1.5 text-xs text-muted">

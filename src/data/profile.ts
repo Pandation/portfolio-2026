@@ -7,25 +7,32 @@
 
 export type Locale = "fr" | "en";
 
-export const siteConfig = {
-  name: "Alex Moreau",
-  initials: "AM",
-  email: "alex.moreau@example.com",
-  github: "https://github.com/alexmoreau",
-  linkedin: "https://linkedin.com/in/alexmoreau",
-  cvUrl: "/cv-placeholder.pdf",
+export const siteConfig: {
+  name: string;
+  initials: string;
+  email: string;
+  github: string;
+  linkedin?: string;
+  cvUrl: string;
+} = {
+  name: "Florian Baumes",
+  initials: "FB",
+  email: "florianbaumes@gmail.com",
+  github: "https://github.com/Pandation",
+  cvUrl: "/CV_Florian_Baumes.pdf",
 };
 
-export const yearsOfExperience = "5+";
+// Développeur depuis octobre 2021.
+export const yearsOfExperience = "5";
 
 export type Highlight = {
-  icon: "refresh" | "handshake";
-  key: "highlightMaintenance" | "highlightRelationship";
+  icon: "refresh" | "bot";
+  key: "highlightMaintenance" | "highlightAgentic";
 };
 
 export const highlights: Highlight[] = [
   { icon: "refresh", key: "highlightMaintenance" },
-  { icon: "handshake", key: "highlightRelationship" },
+  { icon: "bot", key: "highlightAgentic" },
 ];
 
 export type ExperienceEntry = {
@@ -39,69 +46,83 @@ export type ExperienceEntry = {
 export const experience: Record<Locale, ExperienceEntry[]> = {
   fr: [
     {
-      role: "Développeur Full-Stack Senior",
-      company: "Nova Digital",
-      period: "2023 — Présent",
-      location: "Paris (hybride)",
+      role: "Développeur Full-Stack",
+      company: "Freelance",
+      period: "Nov. 2022 — Présent",
+      location: "Montpellier / remote",
       bullets: [
-        "Conception et développement d'une plateforme SaaS B2B utilisée par plus de 10 000 utilisateurs actifs.",
-        "Mise en place d'une architecture Next.js / Node.js avec une réduction de 40% du temps de chargement.",
-        "Encadrement technique de deux développeurs juniors et mise en place de revues de code.",
+        "Évolutions de SaaS et d'ERP en Next.js / NestJS.",
+        "Notifications push, job polling, web workers et optimisation de requêtes SQL.",
+        "Refontes UI/UX et force de proposition sur les produits.",
       ],
     },
     {
       role: "Développeur Full-Stack",
-      company: "Studio Kappa",
-      period: "2021 — 2023",
-      location: "Paris",
+      company: "Hospitalidee",
+      period: "Mars 2024 — Juil. 2025",
+      location: "Full remote",
       bullets: [
-        "Développement de sites et applications web sur mesure pour des clients grands comptes et startups.",
-        "Intégration d'API de paiement, CMS headless et outils d'analytics.",
-        "Amélioration continue des performances et du SEO technique des projets livrés.",
+        "En charge de l'architecture des études menées par les patients (Next.js, NestJS, MongoDB).",
+        "De l'affichage des questionnaires à la gestion des résultats, visibles par les différents acteurs sur leurs dashboards.",
+        "Une base de code pensée pour rester maintenable et scalable.",
       ],
     },
     {
-      role: "Développeur Front-End",
-      company: "Lumen Web Agency",
-      period: "2019 — 2021",
-      location: "Lyon",
+      role: "Formateur",
+      company: "My Digital School",
+      period: "Janv. 2023 — Mars 2023",
+      location: "Montpellier",
+      bullets: ["Intervention en freelance sur le campus de Montpellier, module de programmation orientée objet."],
+    },
+    {
+      role: "Développeur Full-Stack",
+      company: "Datasolution",
+      period: "Oct. 2021 — Juil. 2022",
+      location: "Full remote",
       bullets: [
-        "Intégration de maquettes complexes en composants React réutilisables et testés.",
-        "Collaboration étroite avec l'équipe design pour garantir la fidélité pixel-perfect.",
+        "Évolutions de l'application interne de gestion de l'entreprise (React / Symfony).",
+        "Création d'une app mobile first de réservation des places au bureau et de gestion du télétravail.",
       ],
     },
   ],
   en: [
     {
-      role: "Senior Full-Stack Developer",
-      company: "Nova Digital",
-      period: "2023 — Present",
-      location: "Paris (hybrid)",
+      role: "Full-Stack Developer",
+      company: "Freelance",
+      period: "Nov. 2022 — Present",
+      location: "Montpellier / remote",
       bullets: [
-        "Designed and built a B2B SaaS platform used by more than 10,000 active users.",
-        "Set up a Next.js / Node.js architecture, cutting load time by 40%.",
-        "Mentored two junior developers and introduced a code review process.",
+        "Evolving SaaS products and ERPs with Next.js / NestJS.",
+        "Push notifications, job polling, web workers and SQL query optimization.",
+        "UI/UX redesigns and product suggestions.",
       ],
     },
     {
       role: "Full-Stack Developer",
-      company: "Studio Kappa",
-      period: "2021 — 2023",
-      location: "Paris",
+      company: "Hospitalidee",
+      period: "Mar. 2024 — Jul. 2025",
+      location: "Full remote",
       bullets: [
-        "Built custom websites and web applications for enterprise clients and startups.",
-        "Integrated payment APIs, headless CMS platforms and analytics tooling.",
-        "Continuously improved performance and technical SEO across delivered projects.",
+        "Owned the architecture of patient-led studies (Next.js, NestJS, MongoDB).",
+        "From rendering questionnaires to managing results, shown to each stakeholder on their own dashboards.",
+        "A codebase designed to stay maintainable and scalable.",
       ],
     },
     {
-      role: "Front-End Developer",
-      company: "Lumen Web Agency",
-      period: "2019 — 2021",
-      location: "Lyon",
+      role: "Trainer",
+      company: "My Digital School",
+      period: "Jan. 2023 — Mar. 2023",
+      location: "Montpellier",
+      bullets: ["Freelance teaching at the Montpellier campus: object-oriented programming module."],
+    },
+    {
+      role: "Full-Stack Developer",
+      company: "Datasolution",
+      period: "Oct. 2021 — Jul. 2022",
+      location: "Full remote",
       bullets: [
-        "Turned complex designs into reusable, tested React components.",
-        "Worked closely with the design team to ensure pixel-perfect accuracy.",
+        "Evolved the company's internal management application (React / Symfony).",
+        "Built a mobile-first app for booking office desks and managing remote work.",
       ],
     },
   ],
@@ -116,26 +137,36 @@ export type EducationEntry = {
 export const education: Record<Locale, EducationEntry[]> = {
   fr: [
     {
-      degree: "Master en Ingénierie Logicielle",
-      school: "École Supérieure d'Informatique, Paris",
-      period: "2017 — 2019",
+      degree: "Titre RNCP Développeur Web et Web Mobile",
+      school: "Centre de Formation de l'Adrar, Montpellier",
+      period: "2021",
     },
     {
-      degree: "Licence Informatique",
-      school: "Université de Lyon",
-      period: "2014 — 2017",
+      degree: "Licence de Mathématiques (première année validée)",
+      school: "Faculté des Sciences, Montpellier",
+      period: "2018",
+    },
+    {
+      degree: "DAEU B",
+      school: "Faculté des Sciences, Montpellier",
+      period: "2017",
     },
   ],
   en: [
     {
-      degree: "M.Sc. in Software Engineering",
-      school: "École Supérieure d'Informatique, Paris",
-      period: "2017 — 2019",
+      degree: "Web and Mobile Web Developer (French RNCP certification)",
+      school: "Adrar Training Center, Montpellier",
+      period: "2021",
     },
     {
-      degree: "B.Sc. in Computer Science",
-      school: "University of Lyon",
-      period: "2014 — 2017",
+      degree: "Bachelor's in Mathematics (first year completed)",
+      school: "Faculty of Sciences, Montpellier",
+      period: "2018",
+    },
+    {
+      degree: "DAEU B (university entrance diploma, sciences)",
+      school: "Faculty of Sciences, Montpellier",
+      period: "2017",
     },
   ],
 };
@@ -153,108 +184,63 @@ export type Project = {
   media?: { image?: string; video?: string };
 };
 
+// TODO : compléter les stacks techniques et ajouter les liens (démo, code).
 export const projects: Record<Locale, Project[]> = {
   fr: [
     {
-      title: "Orbit — Plateforme de gestion de projets",
+      title: "Légiflux",
       description:
-        "Application SaaS collaborative avec tableaux Kanban en temps réel, notifications et intégrations tierces.",
-      stack: ["Next.js", "TypeScript", "PostgreSQL", "WebSockets"],
-      githubUrl: "https://github.com/alexmoreau/orbit",
-      demoUrl: "https://orbit-demo.example.com",
+        "Société cofondée : un SaaS qui connecte les acteurs d'une démarche, en toute transparence.",
+      stack: ["SaaS", "Cofondation"],
       featured: true,
     },
     {
-      title: "Marché Local",
+      title: "Interface Jarvis",
       description:
-        "Marketplace e-commerce mettant en avant des producteurs locaux, avec paiement intégré et gestion de stock.",
-      stack: ["React", "Node.js", "Stripe", "MongoDB"],
-      githubUrl: "https://github.com/alexmoreau/marche-local",
-      demoUrl: "https://marche-local-demo.example.com",
+        "Mon interface du quotidien : veille, apprentissage et trois agents autonomes qui planifient, codent et relisent les tickets, suivis sur un seul écran.",
+      stack: ["Workflows agentiques", "Multi-agents", "Claude Code"],
       featured: true,
     },
     {
-      title: "Nimbus Analytics",
-      description:
-        "Tableau de bord d'analyse de données en temps réel avec visualisations interactives.",
-      stack: ["Next.js", "D3.js", "tRPC", "Redis"],
-      githubUrl: "https://github.com/alexmoreau/nimbus-analytics",
-    },
-    {
-      title: "DevNotes",
-      description:
-        "Application de prise de notes pour développeurs avec coloration syntaxique et synchronisation cloud.",
-      stack: ["React Native", "Firebase"],
-      githubUrl: "https://github.com/alexmoreau/devnotes",
-    },
-    {
-      title: "API Gateway Toolkit",
-      description:
-        "Boîte à outils open-source pour construire des API gateways légères avec rate limiting et cache.",
-      stack: ["Node.js", "Express", "Redis"],
-      githubUrl: "https://github.com/alexmoreau/api-gateway-toolkit",
-    },
-    {
-      title: "Portfolio Générateur",
-      description:
-        "CLI générant des portfolios statiques personnalisables à partir d'un simple fichier de configuration.",
-      stack: ["TypeScript", "Astro"],
-      githubUrl: "https://github.com/alexmoreau/portfolio-gen",
+      title: "Long Islands Adventure",
+      description: "Jeu web mobile, en cours de création et d'écriture.",
+      stack: ["Jeu web", "Mobile"],
     },
   ],
   en: [
     {
-      title: "Orbit — Project Management Platform",
-      description:
-        "Collaborative SaaS app with real-time Kanban boards, notifications and third-party integrations.",
-      stack: ["Next.js", "TypeScript", "PostgreSQL", "WebSockets"],
-      githubUrl: "https://github.com/alexmoreau/orbit",
-      demoUrl: "https://orbit-demo.example.com",
+      title: "Légiflux",
+      description: "Co-founded company: a SaaS that connects every stakeholder in a process, transparently.",
+      stack: ["SaaS", "Co-founder"],
       featured: true,
     },
     {
-      title: "Local Market",
+      title: "Jarvis Interface",
       description:
-        "E-commerce marketplace showcasing local producers, with integrated payments and inventory management.",
-      stack: ["React", "Node.js", "Stripe", "MongoDB"],
-      githubUrl: "https://github.com/alexmoreau/marche-local",
-      demoUrl: "https://marche-local-demo.example.com",
+        "My daily interface: tech watch, learning and three autonomous agents that plan, code and review tickets, all monitored from one screen.",
+      stack: ["Agentic workflows", "Multi-agent", "Claude Code"],
       featured: true,
     },
     {
-      title: "Nimbus Analytics",
-      description:
-        "Real-time data analytics dashboard with interactive visualizations.",
-      stack: ["Next.js", "D3.js", "tRPC", "Redis"],
-      githubUrl: "https://github.com/alexmoreau/nimbus-analytics",
-    },
-    {
-      title: "DevNotes",
-      description:
-        "Note-taking app for developers with syntax highlighting and cloud sync.",
-      stack: ["React Native", "Firebase"],
-      githubUrl: "https://github.com/alexmoreau/devnotes",
-    },
-    {
-      title: "API Gateway Toolkit",
-      description:
-        "Open-source toolkit for building lightweight API gateways with rate limiting and caching.",
-      stack: ["Node.js", "Express", "Redis"],
-      githubUrl: "https://github.com/alexmoreau/api-gateway-toolkit",
-    },
-    {
-      title: "Portfolio Generator",
-      description:
-        "CLI that generates customizable static portfolios from a single configuration file.",
-      stack: ["TypeScript", "Astro"],
-      githubUrl: "https://github.com/alexmoreau/portfolio-gen",
+      title: "Long Islands Adventure",
+      description: "Mobile web game, currently being designed and written.",
+      stack: ["Web game", "Mobile"],
     },
   ],
 };
 
-export const skills = {
-  languages: ["TypeScript", "JavaScript", "Python", "SQL"],
-  frontend: ["React", "Next.js", "Tailwind CSS", "Framer Motion"],
-  backend: ["Node.js", "Express", "PostgreSQL", "MongoDB"],
-  tools: ["Docker", "AWS", "Vercel", "GitHub Actions"],
+const tools = {
+  fr: ["Claude Code", "Cursor", "Workflows agentiques", "Architecture hexagonale", "Tests unitaires & d'intégration", "Monitoring & performance"],
+  en: ["Claude Code", "Cursor", "Agentic workflows", "Hexagonal architecture", "Unit & integration testing", "Monitoring & performance"],
+};
+
+const sharedSkills = {
+  languages: ["TypeScript", "JavaScript", "C#", "SQL"],
+  frontend: ["React", "Next.js", "Angular"],
+  backend: ["NestJS", "ASP.NET", "Symfony", "PostgreSQL", "MySQL", "MongoDB"],
+};
+
+export const skills: Record<Locale, Record<"languages" | "frontend" | "backend" | "tools", string[]>> = {
+  fr: { ...sharedSkills, tools: tools.fr },
+  en: { ...sharedSkills, tools: tools.en },
 };

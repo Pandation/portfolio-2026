@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "Alex Moreau — Développeur Full-Stack",
-    "description": "Portfolio d'Alex Moreau, développeur full-stack spécialisé en React, Node.js et architectures cloud."
+    "title": "Florian Baumes — Développeur Full-stack IA",
+    "description": "Portfolio de Florian Baumes, développeur full-stack IA basé près de Montpellier : évolution, maintenance et refonte de SaaS et d'ERP, workflows agentiques."
   },
   "nav": {
     "about": "À propos",
@@ -14,8 +14,8 @@
   "hero": {
     "eyebrow": "Disponible pour de nouvelles opportunités",
     "greeting": "Bonjour, je suis",
-    "role": "Développeur Full-Stack",
-    "pitch": "Je conçois des applications web rapides, accessibles et soignées, du prototypage à la mise en production.",
+    "role": "Développeur Full-stack IA",
+    "pitch": "Je fais évoluer, maintiens et refonds des SaaS et des ERP, et j'automatise le développement avec des workflows agentiques.",
     "ctaProjects": "Voir mes projets",
     "ctaContact": "Me contacter",
     "scroll": "Défiler"
@@ -23,12 +23,12 @@
   "about": {
     "title": "À propos",
     "kicker": "Qui je suis",
-    "paragraph1": "Développeur full-stack passionné par la création d'expériences web performantes et élégantes, je travaille aussi bien sur l'architecture backend que sur les détails d'interface qui font la différence pour l'utilisateur final.",
-    "paragraph2": "Curieux et autonome, j'aime comprendre les enjeux métier avant de coder, et je porte une attention particulière à la qualité, aux performances et à l'accessibilité de ce que je livre.",
-    "location": "Basé à Paris, France — ouvert au remote",
+    "paragraph1": "Développeur full-stack depuis 2021, je suis spécialisé dans l'évolution, la maintenance et la refonte de SaaS et d'ERP, en Next.js, NestJS, React, Angular ou ASP.NET. J'interviens aussi bien sur l'architecture que sur l'interface.",
+    "paragraph2": "Autodidacte et autonome, je m'adapte vite. Rigoureux et minutieux, curieux et dynamique, j'intègre l'IA à ma façon de travailler : Claude Code, Cursor et des agents autonomes qui planifient, codent et relisent.",
+    "location": "Secteur Montpellier (34) — télétravail ou présentiel",
     "statsYears": "ans d'expérience",
-    "highlightMaintenance": "Spécialiste de l'évolution et de la maintenance de produits web existants",
-    "highlightRelationship": "Relation client sur le long terme, de la conception au support continu"
+    "highlightMaintenance": "Spécialiste de l'évolution, de la maintenance et de la refonte de SaaS et d'ERP",
+    "highlightAgentic": "Workflows agentiques : des agents autonomes qui créent, planifient, codent et relisent les tickets"
   },
   "experience": {
     "title": "Parcours",
@@ -51,7 +51,7 @@
       "languages": "Langages",
       "frontend": "Frontend",
       "backend": "Backend",
-      "tools": "Outils & Cloud"
+      "tools": "IA & méthodes"
     }
   },
   "contact": {
@@ -60,7 +60,7 @@
     "heading": "Un projet en tête ?",
     "paragraph": "Je suis actuellement à la recherche de nouvelles opportunités. N'hésitez pas à me contacter, je réponds rapidement.",
     "emailCta": "Envoyer un email",
-    "location": "Paris, France"
+    "location": "Montpellier, France"
   },
   "footer": {
     "rights": "Tous droits réservés.",

@@ -102,15 +102,17 @@ export function Hero() {
             >
               <Github size={18} />
             </a>
-            <a
-              href={siteConfig.linkedin}
-              target="_blank"
-              rel="noreferrer"
-              className="rounded-full border border-border p-2.5 text-muted transition-colors hover:border-accent hover:text-accent"
-              aria-label="LinkedIn"
-            >
-              <Linkedin size={18} />
-            </a>
+            {siteConfig.linkedin && (
+              <a
+                href={siteConfig.linkedin}
+                target="_blank"
+                rel="noreferrer"
+                className="rounded-full border border-border p-2.5 text-muted transition-colors hover:border-accent hover:text-accent"
+                aria-label="LinkedIn"
+              >
+                <Linkedin size={18} />
+              </a>
+            )}
             <a
               href={`mailto:${siteConfig.email}`}
               className="rounded-full border border-border p-2.5 text-muted transition-colors hover:border-accent hover:text-accent"

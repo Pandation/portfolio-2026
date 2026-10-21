@@ -157,48 +157,6 @@ export function suitTexture(base: string, line: string) {
   return texture;
 }
 
-// Façades : une tuile de 16×16 fenêtres dont une partie est allumée.
-// Le coin (0,0) de la tuile est toujours du mur, utilisé pour les toits.
-export function windowTextures(seed = 7) {
-  let s = seed;
-  const rand = () => {
-    s = (s * 16807) % 2147483647;
-    return s / 2147483647;
-  };
-  const size = 512;
-  const cells = 16;
-  const cell = size / cells;
-  const [wallEl, wall] = canvas(size, size);
-  const [glowEl, glow] = canvas(size, size);
-  wall.fillStyle = "#151826";
-  wall.fillRect(0, 0, size, size);
-  glow.fillStyle = "#000";
-  glow.fillRect(0, 0, size, size);
-
-  const warm = ["#ffd59a", "#ffe7c2", "#ffc46b"];
-  const cool = ["#cfe6ff", "#a9d2ff", "#e6f0ff"];
-  for (let y = 0; y < cells; y++) {
-    for (let x = 0; x < cells; x++) {
-      const wx = x * cell + 6;
-      const wy = y * cell + 5;
-      const ww = cell - 12;
-      const wh = cell - 11;
-      wall.fillStyle = "#0b0d16";
-      wall.fillRect(wx, wy, ww, wh);
-      if (rand() < 0.32) {
-        const palette = rand() < 0.7 ? warm : cool;
-        glow.globalAlpha = 0.35 + rand() * 0.65;
-        glow.fillStyle = palette[Math.floor(rand() * palette.length)];
-        glow.fillRect(wx, wy, ww, wh);
-      }
-    }
-  }
-  const map = toTexture(wallEl);
-  const emissive = toTexture(glowEl);
-  for (const t of [map, emissive]) t.wrapS = t.wrapT = RepeatWrapping;
-  return { map, emissive, tileWindows: cells };
-}
-
 // Visuel « capture d'écran » généré quand un projet n'a pas encore de média.
 export function projectPosterTexture(project: Project, index: number) {
   const W = 1600;

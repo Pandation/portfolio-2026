@@ -4,13 +4,19 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import {
   Color,
+  CylinderGeometry,
+  MathUtils,
+  type Mesh,
   type MeshBasicMaterial,
+  type ShaderMaterial,
   SRGBColorSpace,
   type Texture,
   TextureLoader,
   VideoTexture,
 } from "three";
 import { BILLBOARD_HEIGHT as H, BILLBOARD_WIDTH as W, type Billboard as BillboardLayout } from "./layout";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { beamMaterial } from "./sky";
 import { type Slide, slideLink } from "./slides";
 import { contactPosterTexture, paletteFor, projectPosterTexture } from "./textures";
 
@@ -78,20 +84,46 @@ function useScreenTexture(slide: Slide, index: number, contact: Props["contact"]
   return loaded ?? poster;
 }
 
+// Cônes de lumière des six projecteurs, rabattus vers l'écran.
+let beamGeometry: ReturnType<typeof mergeGeometries> | null = null;
+function projectorBeams() {
+  beamGeometry ??= mergeGeometries(
+    Array.from({ length: 6 }, (_, i) =>
+      new CylinderGeometry(3.2, 0.25, 13, 16, 1, true)
+        .translate(0, 6.5, 0)
+        .rotateX(-2.86)
+        .translate((i - 2.5) * (W / 6), H / 2 + 1.1, 0.9),
+    ),
+  );
+  return beamGeometry;
+}
+
 const DIM = new Color(0.42, 0.42, 0.46);
 const BRIGHT = new Color(1.15, 1.15, 1.15);
 
 export function Billboard({ slide, index, layout, active, contact }: Props) {
   const map = useScreenTexture(slide, index, contact);
   const screen = useRef<MeshBasicMaterial>(null);
+  const beams = useRef<Mesh>(null);
+  const beamMat = useMemo(() => beamMaterial(new Color(1, 0.92, 0.8), 0), []);
+  useEffect(() => () => beamMat.dispose(), [beamMat]);
   const [c1] = paletteFor(index);
   const led = useMemo(() => new Color(c1).multiplyScalar(2.4), [c1]);
   const link = slideLink(slide);
   const legHeight = layout.center.y - H / 2 - layout.roof;
 
   // Le panneau visé s'allume, les autres restent en veille.
-  useFrame((_, delta) => {
+  useFrame(({ camera }, delta) => {
     screen.current?.color.lerp(active ? BRIGHT : DIM, 1 - Math.exp(-delta * 3));
+    const beam = beams.current?.material as ShaderMaterial | undefined;
+    if (beam) {
+      // Vus de profil, les six cônes se superposent en une plaque claire :
+      // on ne les montre que lorsque la caméra est face au panneau.
+      const toCamera = Math.atan2(camera.position.x - layout.center.x, camera.position.z - layout.center.z);
+      const facing = MathUtils.smoothstep(Math.cos(toCamera - layout.yaw), 0.35, 0.8);
+      const u = beam.uniforms.uStrength;
+      u.value += ((active ? 0.22 : 0.07) * facing - u.value) * (1 - Math.exp(-delta * 3));
+    }
   });
 
   const open = () => {
@@ -138,6 +170,8 @@ export function Billboard({ slide, index, layout, active, contact }: Props) {
           <meshBasicMaterial color={new Color(2.5, 2.3, 2)} toneMapped={false} />
         </mesh>
       ))}
+
+      <mesh ref={beams} geometry={projectorBeams()} material={beamMat} />
 
       {/* Structure métallique jusqu'au toit */}
       {[-W / 3, 0, W / 3].map((x) => (

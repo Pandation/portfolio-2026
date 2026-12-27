@@ -14,6 +14,8 @@ export const siteConfig: {
   github: string;
   linkedin?: string;
   cvUrl: string;
+  // Photo imprimée sur le t-shirt du panda (fichier dans public/), ex. "/tshirt.jpg".
+  shirtPhoto?: string;
 } = {
   name: "Florian Baumes",
   initials: "FB",

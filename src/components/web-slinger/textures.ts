@@ -1,10 +1,9 @@
 import {
   CanvasTexture,
   type ColorSpace,
-  RepeatWrapping,
   SRGBColorSpace,
 } from "three";
-import type { Project } from "@/data/profile";
+import { type Project, siteConfig } from "@/data/profile";
 
 // ---------------------------------------------------------------------------
 // Toutes les textures de la scène sont dessinées sur canvas : pas d'asset à
@@ -75,7 +74,7 @@ export function paletteFor(index: number) {
   return PALETTES[index % PALETTES.length];
 }
 
-// Panda dessiné en vectoriel, réutilisé par l'emblème et le panneau contact.
+// Panda dessiné en vectoriel, réutilisé par le t-shirt et le panneau contact.
 function drawPanda(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, ink: string, paper: string) {
   ctx.save();
   ctx.fillStyle = ink;
@@ -121,40 +120,62 @@ function drawPanda(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: num
   ctx.restore();
 }
 
-export function pandaEmblemTexture() {
-  const [el, ctx] = canvas(256, 256);
-  drawPanda(ctx, 128, 140, 92, "#0b0b0f", "#f4f4f6");
-  return toTexture(el);
+// --- Impressions du t-shirt --------------------------------------------------
+
+export const SHIRT_COLOR = "#6d3df0";
+
+// Devant : la photo (siteConfig.shirtPhoto), ou un panda tant qu'il n'y en a pas.
+export function shirtFrontTexture() {
+  const size = 1024;
+  const [el, ctx] = canvas(size, size);
+  const texture = toTexture(el);
+  const [x, y, s, r] = [172, 172, 680, 90];
+  const frame = () => {
+    ctx.clearRect(0, 0, size, size);
+    ctx.fillStyle = "#ffffff";
+    roundRect(ctx, x - 26, y - 26, s + 52, s + 52, r + 26);
+    ctx.fill();
+  };
+  frame();
+  drawPanda(ctx, size / 2, size / 2 + 40, 230, "#0b0b0f", "#f4f4f6");
+
+  if (siteConfig.shirtPhoto) {
+    const image = new Image();
+    image.onload = () => {
+      frame();
+      ctx.save();
+      roundRect(ctx, x, y, s, s, r);
+      ctx.clip();
+      // Recadrage centré, sans déformer la photo.
+      const scale = Math.max(s / image.width, s / image.height);
+      const [w, h] = [image.width * scale, image.height * scale];
+      ctx.drawImage(image, x + (s - w) / 2, y + (s - h) / 2, w, h);
+      ctx.restore();
+      texture.needsUpdate = true;
+    };
+    image.src = siteConfig.shirtPhoto;
+  }
+  return texture;
 }
 
-// Tissu de la combinaison : fond uni + motif de toile (méridiens et arcs).
-export function suitTexture(base: string, line: string) {
-  const [el, ctx] = canvas(512, 512);
-  ctx.fillStyle = base;
-  ctx.fillRect(0, 0, 512, 512);
-  ctx.strokeStyle = line;
-  ctx.lineWidth = 2.5;
-  const cols = 8;
-  const rows = 8;
-  const cw = 512 / cols;
-  const rh = 512 / rows;
-  for (let c = 0; c <= cols; c++) {
-    ctx.beginPath();
-    ctx.moveTo(c * cw, 0);
-    ctx.lineTo(c * cw, 512);
-    ctx.stroke();
-  }
-  for (let r = 1; r <= rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      ctx.beginPath();
-      ctx.moveTo(c * cw, r * rh);
-      ctx.quadraticCurveTo(c * cw + cw / 2, r * rh - rh * 0.28, (c + 1) * cw, r * rh);
-      ctx.stroke();
-    }
-  }
-  const texture = toTexture(el);
-  texture.wrapS = texture.wrapT = RepeatWrapping;
-  return texture;
+// Dos : prénom et nom, puis « DEV » en gros, façon maillot.
+export function shirtBackTexture() {
+  const size = 1024;
+  const [el, ctx] = canvas(size, size);
+  ctx.textAlign = "center";
+  ctx.textBaseline = "alphabetic";
+  ctx.fillStyle = "#ffffff";
+  const line = (text: string, y: number, width: number, maxSize: number) => {
+    ctx.font = `700 100px ${displayFont()}`;
+    const px = Math.min(maxSize, (100 * width) / ctx.measureText(text).width);
+    ctx.font = `700 ${px}px ${displayFont()}`;
+    ctx.fillText(text, size / 2, y);
+  };
+  const [first, ...rest] = siteConfig.name.toUpperCase().split(" ");
+  line(first, 330, 800, 190);
+  line(rest.join(" "), 520, 800, 190);
+  line("DEV", 830, 800, 330);
+  return toTexture(el);
 }
 
 // Visuel « capture d'écran » généré quand un projet n'a pas encore de média.

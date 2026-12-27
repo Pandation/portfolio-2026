@@ -10,7 +10,7 @@ import { type Joint, JOINTS } from "./poses";
 export { HIP_HEIGHT } from "./body";
 
 // ---------------------------------------------------------------------------
-// Le Web Slinger : un SkinnedMesh organique généré en code (voir body.ts).
+// Le Web Slinger : un panda kawaii en t-shirt, généré en code (voir body.ts).
 // Le Director pilote ses os, nommés comme les articulations des poses.
 // ---------------------------------------------------------------------------
 
@@ -39,7 +39,7 @@ export function resolveRig(root: Group): HeroRig {
 export function Hero({ ref }: { ref: React.Ref<Group> }) {
   const gl = useThree((state) => state.gl);
   // Environnement studio généré localement : reflets satinés sur la
-  // combinaison uniquement (la ville garde son éclairage de nuit).
+  // peluche uniquement (la ville garde son éclairage de nuit).
   const env = useMemo(() => {
     const pmrem = new PMREMGenerator(gl);
     const target = pmrem.fromScene(new RoomEnvironment(), 0.04);
@@ -57,7 +57,7 @@ export function Hero({ ref }: { ref: React.Ref<Group> }) {
 
   return (
     <group ref={ref}>
-      <primitive object={body.mesh} />
+      <primitive object={body.object} />
     </group>
   );
 }

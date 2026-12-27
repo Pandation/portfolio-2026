@@ -4,28 +4,30 @@ import {
   Float32BufferAttribute,
   Matrix4,
   Color,
+  Group,
+  MathUtils,
   MeshPhysicalMaterial,
   type Texture,
-  Vector2,
   Skeleton,
   SkinnedMesh,
   Uint16BufferAttribute,
   Vector3,
 } from "three";
-import { pandaEmblemTexture, suitTexture } from "./textures";
+import { SHIRT_COLOR, shirtBackTexture, shirtFrontTexture } from "./textures";
 
 // ---------------------------------------------------------------------------
-// Corps organique du Web Slinger, généré en code :
+// Corps du Web Slinger : un panda kawaii en t-shirt, généré en code.
 // 1. un squelette (mêmes noms d'articulations que les poses) mis en A-pose ;
-// 2. des volumes « muscles » (cônes arrondis, ellipsoïdes) attachés aux os,
-//    fusionnés par union lisse dans un champ de distance signée ;
-// 3. extraction d'une surface continue (surface nets) ;
-// 4. poids de skinning et couleurs déduits des volumes les plus proches.
-// Le motif de toile, les emblèmes et les yeux sont peints par shader dans
+// 2. des volumes ronds attachés aux os, fusionnés par union lisse dans un
+//    champ de distance signée : un champ pour le pelage, un pour le t-shirt ;
+// 3. extraction d'une surface continue (surface nets), recalée sur le champ,
+//    avec des normales exactes (gradient) pour un rendu sans facettes ;
+// 4. poids de skinning déduits des volumes les plus proches.
+// Le visage et les impressions du t-shirt sont peints par shader dans
 // l'espace de la pose de référence : ils suivent le corps sans UV.
 // ---------------------------------------------------------------------------
 
-export const HIP_HEIGHT = 0.95;
+export const HIP_HEIGHT = 0.35;
 
 // Liseré de contre-jour, teinté par le panneau actif (piloté par le Director).
 export const heroRim = { value: new Color(0, 0, 0) };
@@ -38,29 +40,31 @@ type BoneSpec = { name: string; parent?: string; pos: V3; bind?: V3 };
 // Les poses du Director remplacent ces rotations, la géométrie suit.
 const BONES: BoneSpec[] = [
   { name: "hips", pos: [0, HIP_HEIGHT, 0] },
-  { name: "spine", parent: "hips", pos: [0, 0.06, 0] },
-  { name: "chest", parent: "spine", pos: [0, 0.2, 0] },
-  { name: "head", parent: "chest", pos: [0, 0.31, 0] },
-  { name: "shoulderL", parent: "chest", pos: [0.21, 0.25, -0.01], bind: [0, 0, 0.75] },
-  { name: "elbowL", parent: "shoulderL", pos: [0, -0.29, 0], bind: [-0.2, 0, 0] },
-  { name: "handL", parent: "elbowL", pos: [0, -0.32, 0] },
-  { name: "shoulderR", parent: "chest", pos: [-0.21, 0.25, -0.01], bind: [0, 0, -0.75] },
-  { name: "elbowR", parent: "shoulderR", pos: [0, -0.29, 0], bind: [-0.2, 0, 0] },
-  { name: "handR", parent: "elbowR", pos: [0, -0.32, 0] },
-  { name: "hipL", parent: "hips", pos: [0.1, -0.03, 0], bind: [0, 0, 0.12] },
-  { name: "kneeL", parent: "hipL", pos: [0, -0.44, 0] },
-  { name: "footL", parent: "kneeL", pos: [0, -0.49, 0] },
-  { name: "hipR", parent: "hips", pos: [-0.1, -0.03, 0], bind: [0, 0, -0.12] },
-  { name: "kneeR", parent: "hipR", pos: [0, -0.44, 0] },
-  { name: "footR", parent: "kneeR", pos: [0, -0.49, 0] },
+  { name: "spine", parent: "hips", pos: [0, 0.08, 0] },
+  { name: "chest", parent: "spine", pos: [0, 0.14, 0] },
+  { name: "head", parent: "chest", pos: [0, 0.14, 0] },
+  { name: "shoulderL", parent: "chest", pos: [0.165, 0.065, 0], bind: [0, 0, 0.85] },
+  { name: "elbowL", parent: "shoulderL", pos: [0, -0.14, 0] },
+  { name: "handL", parent: "elbowL", pos: [0, -0.16, 0] },
+  { name: "shoulderR", parent: "chest", pos: [-0.165, 0.065, 0], bind: [0, 0, -0.85] },
+  { name: "elbowR", parent: "shoulderR", pos: [0, -0.14, 0] },
+  { name: "handR", parent: "elbowR", pos: [0, -0.16, 0] },
+  { name: "hipL", parent: "hips", pos: [0.115, -0.03, 0], bind: [0, 0, 0.1] },
+  { name: "kneeL", parent: "hipL", pos: [0, -0.15, 0] },
+  { name: "footL", parent: "kneeL", pos: [0, -0.17, 0] },
+  { name: "hipR", parent: "hips", pos: [-0.115, -0.03, 0], bind: [0, 0, -0.1] },
+  { name: "kneeR", parent: "hipR", pos: [0, -0.15, 0] },
+  { name: "footR", parent: "kneeR", pos: [0, -0.17, 0] },
 ];
 
-const WHITE: V3 = [0.9, 0.9, 0.93];
-const BLACK: V3 = [0.028, 0.028, 0.034];
+const WHITE: V3 = [0.86, 0.85, 0.83];
+const BLACK: V3 = [0.022, 0.021, 0.026];
 
-type Prim =
-  | { bone: string; color: V3; kind: "cone"; a: V3; b: V3; r1: number; r2: number }
-  | { bone: string; color: V3; kind: "ell"; c: V3; r: V3 };
+// `cut` : plan de coupe horizontal dans le repère de l'os (bout de manche).
+type Prim = { bone: string; color: V3; cut?: number } & (
+  | { kind: "cone"; a: V3; b: V3; r1: number; r2: number }
+  | { kind: "ell"; c: V3; r: V3 }
+);
 
 const cone = (bone: string, color: V3, a: V3, b: V3, r1: number, r2: number): Prim => ({
   bone,
@@ -73,73 +77,57 @@ const cone = (bone: string, color: V3, a: V3, b: V3, r1: number, r2: number): Pr
 });
 const ell = (bone: string, color: V3, c: V3, r: V3): Prim => ({ bone, color, kind: "ell", c, r });
 
-function mirror(prims: Prim[], from: "L", to: "R"): Prim[] {
+function mirror(prims: Prim[]): Prim[] {
   const flip = (v: V3): V3 => [-v[0], v[1], v[2]];
   return prims.map((p) => {
-    const bone = p.bone.replace(from, to);
+    const bone = p.bone.replace(/L$/, "R");
     return p.kind === "cone" ? { ...p, bone, a: flip(p.a), b: flip(p.b) } : { ...p, bone, c: flip(p.c) };
   });
 }
 
 // Coordonnées dans le repère local de chaque os.
-// Coordonnées dans le repère local de chaque os. Design de référence :
-// assets-src/web-slinger/concept-front-*.png. Le buste est noir ici : le
-// plastron blanc en écusson est peint par le shader (bords nets + liseré).
 const LEFT: Prim[] = [
-  // Épaule renforcée, bras et gant noirs
-  ell("shoulderL", BLACK, [0.012, -0.035, 0], [0.074, 0.08, 0.074]),
-  cone("shoulderL", BLACK, [0, 0, 0], [0, -0.29, 0], 0.058, 0.045),
-  ell("shoulderL", BLACK, [0, -0.13, 0.024], [0.052, 0.095, 0.054]),
-  ell("shoulderL", BLACK, [0, -0.15, -0.022], [0.047, 0.09, 0.046]),
-  cone("elbowL", BLACK, [0, 0, 0], [0, -0.24, 0], 0.047, 0.036),
-  ell("elbowL", BLACK, [0, -0.07, 0.008], [0.054, 0.085, 0.05]),
-  ell("elbowL", BLACK, [0, -0.2, 0], [0.044, 0.05, 0.042]),
-  ell("elbowL", BLACK, [0, -0.3, 0.006], [0.043, 0.064, 0.028]),
-  cone("elbowL", BLACK, [0, -0.27, 0.02], [-0.01, -0.318, 0.046], 0.017, 0.014),
-  // Jambe : cuisse, poche cargo, genouillère, mollet, ranger
-  cone("hipL", BLACK, [0, 0, 0], [0, -0.44, 0], 0.088, 0.058),
-  ell("hipL", BLACK, [0.008, -0.17, 0.025], [0.08, 0.15, 0.074]),
-  ell("hipL", BLACK, [0.07, -0.22, 0.005], [0.03, 0.065, 0.05]),
-  ell("kneeL", BLACK, [0, -0.005, 0.038], [0.054, 0.062, 0.03]),
-  cone("kneeL", BLACK, [0, 0, 0], [0, -0.42, 0], 0.058, 0.042),
-  ell("kneeL", BLACK, [0, -0.13, -0.03], [0.06, 0.105, 0.06]),
-  cone("kneeL", BLACK, [0, -0.33, 0], [0, -0.45, 0.005], 0.052, 0.054),
-  cone("kneeL", BLACK, [0, -0.46, -0.035], [0, -0.475, 0.135], 0.05, 0.042),
-  // Fessier, omoplate, pectoral, oblique, abdos
-  ell("hips", BLACK, [0.07, -0.05, -0.055], [0.08, 0.085, 0.07]),
-  ell("chest", BLACK, [0.075, 0.17, -0.075], [0.075, 0.08, 0.04]),
-  ell("chest", BLACK, [0.068, 0.165, 0.064], [0.088, 0.062, 0.048]),
-  ell("spine", BLACK, [0.105, 0.08, 0.02], [0.04, 0.1, 0.07]),
-  ell("spine", BLACK, [0.036, 0.035, 0.083], [0.031, 0.024, 0.024]),
-  ell("spine", BLACK, [0.036, 0.09, 0.087], [0.032, 0.025, 0.024]),
-  ell("spine", BLACK, [0.037, 0.145, 0.09], [0.033, 0.026, 0.024]),
+  // Bras dodus et patte ronde
+  cone("shoulderL", BLACK, [0, 0, 0], [0, -0.14, 0], 0.07, 0.066),
+  cone("elbowL", BLACK, [0, 0, 0], [0, -0.13, 0], 0.066, 0.07),
+  ell("elbowL", BLACK, [0, -0.15, 0.006], [0.076, 0.076, 0.072]),
+  // Jambes courtes et gros pieds
+  cone("hipL", BLACK, [0, 0, 0], [0, -0.15, 0], 0.106, 0.092),
+  cone("kneeL", BLACK, [0, 0, 0], [0, -0.09, 0], 0.092, 0.084),
+  ell("kneeL", BLACK, [0, -0.1, 0.04], [0.094, 0.071, 0.132]),
+  // Oreille et joue
+  ell("head", BLACK, [0.215, 0.45, -0.02], [0.098, 0.096, 0.052]),
+  ell("head", WHITE, [0.13, 0.165, 0.07], [0.165, 0.13, 0.17]),
 ];
 
-const PRIMS: Prim[] = [
+const FUR: Prim[] = [
   ...LEFT,
-  ...mirror(LEFT, "L", "R"),
-  // Bassin et taille
-  ell("hips", BLACK, [0, 0.01, 0], [0.16, 0.12, 0.11]),
-  ell("spine", BLACK, [0, 0.1, 0.004], [0.13, 0.15, 0.096]),
-  ell("spine", BLACK, [0, -0.02, 0], [0.145, 0.075, 0.105]),
-  // Cage thoracique, dorsaux, trapèzes
-  ell("chest", BLACK, [0, 0.13, 0], [0.165, 0.15, 0.112]),
-  ell("chest", BLACK, [0, 0.165, -0.02], [0.215, 0.105, 0.1]),
-  ell("chest", BLACK, [0, 0.245, -0.012], [0.19, 0.056, 0.09]),
-  // Trapèzes : pente du cou vers les épaules
-  ell("chest", BLACK, [0.085, 0.29, -0.015], [0.095, 0.042, 0.068]),
-  ell("chest", BLACK, [-0.085, 0.29, -0.015], [0.095, 0.042, 0.068]),
-  // Col montant blanc
-  cone("chest", WHITE, [0, 0.26, 0], [0, 0.37, 0.014], 0.074, 0.062),
-  // Tête : crâne, mâchoire, oreilles de panda
-  ell("head", WHITE, [0, 0.16, 0.006], [0.108, 0.13, 0.118]),
-  ell("head", WHITE, [0, 0.095, 0.032], [0.084, 0.074, 0.084]),
-  ell("head", BLACK, [0.082, 0.27, -0.015], [0.045, 0.045, 0.026]),
-  ell("head", BLACK, [-0.082, 0.27, -0.015], [0.045, 0.045, 0.026]),
+  ...mirror(LEFT),
+  // Ventre en poire, épaules noires, bassin et petite queue sous l'ourlet
+  ell("spine", WHITE, [0, 0.03, 0], [0.225, 0.215, 0.195]),
+  ell("chest", BLACK, [0, 0.01, 0], [0.19, 0.15, 0.16]),
+  ell("hips", BLACK, [0, -0.06, 0], [0.17, 0.11, 0.16]),
+  ell("hips", WHITE, [0, -0.115, -0.19], [0.064, 0.06, 0.06]),
+  // Grosse tête, museau, truffe
+  ell("head", WHITE, [0, 0.24, 0], [0.305, 0.262, 0.27]),
+  ell("head", WHITE, [0, 0.158, 0.195], [0.105, 0.078, 0.092]),
+  ell("head", BLACK, [0, 0.19, 0.288], [0.033, 0.022, 0.02]),
 ];
 
-const SMOOTH = 0.024;
-const CELL = 0.0098;
+const SLEEVE: Prim = { ...cone("shoulderL", WHITE, [0, 0.02, 0], [0, -0.2, 0], 0.09, 0.108), cut: -0.125 };
+
+// Le t-shirt : le buste épaissi, deux manches, un ourlet droit (HEM_Y).
+const SHIRT: Prim[] = [
+  SLEEVE,
+  ...mirror([SLEEVE]),
+  ell("spine", WHITE, [0, 0.03, 0], [0.25, 0.245, 0.22]),
+  ell("chest", WHITE, [0, 0.01, 0], [0.21, 0.17, 0.182]),
+  cone("hips", WHITE, [0, 0.04, 0], [0, -0.1, 0], 0.225, 0.228),
+];
+const HEM_Y = 0.262;
+
+const SMOOTH = 0.034;
+const CELL = 0.0095;
 
 // --- Distances signées (Inigo Quilez) --------------------------------------
 
@@ -184,6 +172,8 @@ function smin(a: number, b: number, k: number) {
   return Math.min(a, b) - h * h * k * 0.25;
 }
 
+const smax = (a: number, b: number, k: number) => -smin(-a, -b, k);
+
 type Compiled = {
   prim: Prim;
   inv: number[];
@@ -222,7 +212,34 @@ function evalPrim(c: Compiled, x: number, y: number, z: number) {
   const lx = e[0] * x + e[4] * y + e[8] * z + e[12];
   const ly = e[1] * x + e[5] * y + e[9] * z + e[13];
   const lz = e[2] * x + e[6] * y + e[10] * z + e[14];
-  return c.prim.kind === "cone" ? sdRoundCone(lx, ly, lz, c.prim) : sdEllipsoid(lx, ly, lz, c.prim);
+  const d = c.prim.kind === "cone" ? sdRoundCone(lx, ly, lz, c.prim) : sdEllipsoid(lx, ly, lz, c.prim);
+  return c.prim.cut === undefined ? d : smax(d, c.prim.cut - ly, 0.014);
+}
+
+type Field = { compiled: Compiled[]; hem?: number };
+
+const trim = (field: Field, d: number, y: number) =>
+  field.hem === undefined ? d : smax(d, field.hem - y, 0.014);
+
+// Distance au volume fusionné, en un point quelconque.
+function evalField(field: Field, x: number, y: number, z: number) {
+  let d = 1;
+  for (const c of field.compiled) {
+    if (x < c.min[0] || y < c.min[1] || z < c.min[2] || x > c.max[0] || y > c.max[1] || z > c.max[2]) continue;
+    d = smin(d, evalPrim(c, x, y, z), SMOOTH);
+  }
+  return trim(field, d, y);
+}
+
+function gradient(field: Field, x: number, y: number, z: number, out: Vector3) {
+  const e = 0.003;
+  return out
+    .set(
+      evalField(field, x + e, y, z) - evalField(field, x - e, y, z),
+      evalField(field, x, y + e, z) - evalField(field, x, y - e, z),
+      evalField(field, x, y, z + e) - evalField(field, x, y, z - e),
+    )
+    .normalize();
 }
 
 // --- Surface nets ------------------------------------------------------------
@@ -233,7 +250,8 @@ const CUBE_EDGES: [number, number][] = [
   [0, 4], [1, 5], [2, 6], [3, 7],
 ];
 
-function polygonize(compiled: Compiled[]) {
+function polygonize(shape: Field) {
+  const { compiled } = shape;
   const min: V3 = [Infinity, Infinity, Infinity];
   const max: V3 = [-Infinity, -Infinity, -Infinity];
   for (const c of compiled) {
@@ -265,6 +283,12 @@ function polygonize(compiled: Compiled[]) {
           field[i] = smin(field[i], evalPrim(c, min[0] + x * CELL, wy, wz), SMOOTH);
         }
       }
+    }
+  }
+
+  if (shape.hem !== undefined) {
+    for (let i = 0; i < field.length; i++) {
+      field[i] = trim(shape, field[i], min[1] + (Math.floor(i / nx) % ny) * CELL);
     }
   }
 
@@ -337,9 +361,81 @@ function polygonize(compiled: Compiled[]) {
 // --- Assemblage ----------------------------------------------------------------
 
 export type Body = {
-  mesh: SkinnedMesh;
+  object: Group;
   dispose: () => void;
 };
+
+// Surface d'un champ : sommets recalés sur l'isosurface, normales exactes.
+function buildGeometry(field: Field, boneCount: number, hiddenBy?: Field) {
+  const { positions, indices } = polygonize(field);
+  const count = positions.length / 3;
+  const normals = new Float32Array(count * 3);
+  const colors = new Float32Array(count * 3);
+  const skinIndex = new Uint16Array(count * 4);
+  const skinWeight = new Float32Array(count * 4);
+  const boneScore = new Float32Array(boneCount);
+  const n = new Vector3();
+
+  for (let v = 0; v < count; v++) {
+    for (let step = 0; step < 2; step++) {
+      const [px, py, pz] = [positions[v * 3], positions[v * 3 + 1], positions[v * 3 + 2]];
+      gradient(field, px, py, pz, n);
+      const d = MathUtils.clamp(evalField(field, px, py, pz), -CELL / 2, CELL / 2);
+      positions[v * 3] -= n.x * d;
+      positions[v * 3 + 1] -= n.y * d;
+      positions[v * 3 + 2] -= n.z * d;
+    }
+    const x = positions[v * 3];
+    const y = positions[v * 3 + 1];
+    const z = positions[v * 3 + 2];
+    gradient(field, x, y, z, n).toArray(normals, v * 3);
+
+    // Poids et couleurs : les volumes les plus proches de chaque sommet.
+    boneScore.fill(0);
+    let cw = 0;
+    const color = [0, 0, 0];
+    for (const c of field.compiled) {
+      const d = Math.max(evalPrim(c, x, y, z), 0);
+      boneScore[c.boneIndex] = Math.max(boneScore[c.boneIndex], Math.exp(-d / 0.03));
+      const wc = Math.exp(-d / 0.0035);
+      for (let i = 0; i < 3; i++) color[i] += c.prim.color[i] * wc;
+      cw += wc;
+    }
+    colors.set(color.map((c) => c / cw), v * 3);
+
+    const best = Array.from(boneScore, (score, i) => [score, i])
+      .sort((a, b) => b[0] - a[0])
+      .slice(0, 4);
+    const total = best.reduce((sum, [score]) => sum + score, 0) || 1;
+    best.forEach(([score, i], k) => {
+      skinIndex[v * 4 + k] = i;
+      skinWeight[v * 4 + k] = score / total;
+    });
+  }
+
+  // Le pelage caché sous le t-shirt est retiré : il ne peut pas le traverser.
+  let faces = indices;
+  if (hiddenBy) {
+    const hidden = Array.from(
+      { length: count },
+      (_, v) => evalField(hiddenBy, positions[v * 3], positions[v * 3 + 1], positions[v * 3 + 2]) < -0.003,
+    );
+    faces = [];
+    for (let i = 0; i < indices.length; i += 3) {
+      const [a, b, c] = [indices[i], indices[i + 1], indices[i + 2]];
+      if (!(hidden[a] && hidden[b] && hidden[c])) faces.push(a, b, c);
+    }
+  }
+
+  const geometry = new BufferGeometry();
+  geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("normal", new Float32BufferAttribute(normals, 3));
+  geometry.setAttribute("color", new Float32BufferAttribute(colors, 3));
+  geometry.setAttribute("skinIndex", new Uint16BufferAttribute(skinIndex, 4));
+  geometry.setAttribute("skinWeight", new Float32BufferAttribute(skinWeight, 4));
+  geometry.setIndex(faces);
+  return geometry;
+}
 
 export function buildBody(envMap: Texture | null = null): Body {
   const bones = new Map<string, Bone>();
@@ -355,200 +451,169 @@ export function buildBody(envMap: Texture | null = null): Body {
   const hips = bones.get("hips")!;
   hips.updateMatrixWorld(true);
 
-  const compiled = compile(PRIMS, bones, order);
-  const { positions, indices } = polygonize(compiled);
+  const fur: Field = { compiled: compile(FUR, bones, order) };
+  const shirt: Field = { compiled: compile(SHIRT, bones, order), hem: HEM_Y };
+  const at = (name: string) => new Vector3().setFromMatrixPosition(bones.get(name)!.matrixWorld);
+  const print = { front: shirtFrontTexture(), back: shirtBackTexture() };
 
-  // Poids et couleurs : les volumes les plus proches de chaque sommet.
-  const count = positions.length / 3;
-  const skinIndex = new Uint16Array(count * 4);
-  const skinWeight = new Float32Array(count * 4);
-  const colors = new Float32Array(count * 3);
-  const boneScore = new Float32Array(order.length);
-  for (let v = 0; v < count; v++) {
-    const x = positions[v * 3];
-    const y = positions[v * 3 + 1];
-    const z = positions[v * 3 + 2];
-    boneScore.fill(0);
-    let cr = 0;
-    let cg = 0;
-    let cb = 0;
-    let cw = 0;
-    for (const c of compiled) {
-      const d = Math.max(evalPrim(c, x, y, z), 0);
-      const w = Math.exp(-d / 0.018);
-      if (w > boneScore[c.boneIndex]) boneScore[c.boneIndex] = w;
-      const wc = Math.exp(-d / 0.007);
-      cr += c.prim.color[0] * wc;
-      cg += c.prim.color[1] * wc;
-      cb += c.prim.color[2] * wc;
-      cw += wc;
-    }
-    colors.set([cr / cw, cg / cw, cb / cw], v * 3);
-
-    const best = Array.from(boneScore, (s, i) => [s, i])
-      .sort((a, b) => b[0] - a[0])
-      .slice(0, 4);
-    const total = best.reduce((sum, [s]) => sum + s, 0) || 1;
-    best.forEach(([s, i], k) => {
-      skinIndex[v * 4 + k] = i;
-      skinWeight[v * 4 + k] = s / total;
-    });
+  const skeleton = new Skeleton(order.map((name) => bones.get(name)!));
+  const object = new Group();
+  object.add(hips);
+  const parts = [
+    { geometry: buildGeometry(fur, order.length, shirt), material: furMaterial(at("head"), envMap) },
+    { geometry: buildGeometry(shirt, order.length), material: shirtMaterial(at("chest"), print, envMap) },
+  ];
+  for (const { geometry, material } of parts) {
+    const mesh = new SkinnedMesh(geometry, material);
+    mesh.frustumCulled = false;
+    object.add(mesh);
+    mesh.bind(skeleton);
   }
 
-  const geometry = new BufferGeometry();
-  geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
-  geometry.setAttribute("color", new Float32BufferAttribute(colors, 3));
-  geometry.setAttribute("skinIndex", new Uint16BufferAttribute(skinIndex, 4));
-  geometry.setAttribute("skinWeight", new Float32BufferAttribute(skinWeight, 4));
-  geometry.setIndex(indices);
-  geometry.computeVertexNormals();
-
-  const material = suitMaterial(bones, envMap);
-  const mesh = new SkinnedMesh(geometry, material);
-  mesh.name = "web-slinger-body";
-  mesh.frustumCulled = false;
-  mesh.add(hips);
-  mesh.bind(new Skeleton(order.map((name) => bones.get(name)!)));
-
   return {
-    mesh,
+    object,
     dispose: () => {
-      geometry.dispose();
-      material.dispose();
-      material.userData.textures?.forEach((t: { dispose: () => void }) => t.dispose());
+      for (const { geometry, material } of parts) {
+        geometry.dispose();
+        material.dispose();
+      }
+      print.front.dispose();
+      print.back.dispose();
+      skeleton.dispose();
     },
   };
 }
 
-// Matériau de la combinaison, peint dans l'espace de la pose de référence :
-// plastron blanc en écusson (devant et dans le dos) avec liseré, motif de
-// toile triplanaire, emblèmes panda, masque (taches + yeux en amande).
-// Tissu satiné (sheen) ; le plastron est plus lisse que le reste.
-function suitMaterial(bones: Map<string, Bone>, envMap: Texture | null) {
-  const web = suitTexture("#000000", "#ffffff");
-  const emblem = pandaEmblemTexture();
-  const at = (name: string, y = 0) => new Vector3(0, y, 0).applyMatrix4(bones.get(name)!.matrixWorld);
-  const chest = at("chest", 0.125);
-  const head = at("head");
-  // Écusson : de la pointe (sous le nombril) jusqu'à la base du col.
-  const shieldBottom = at("hips", -0.075).y;
-  const shieldTop = at("chest", 0.265).y;
+// --- Matériaux -----------------------------------------------------------------
 
-  const material = new MeshPhysicalMaterial({
-    vertexColors: true,
-    roughness: 0.62,
-    metalness: 0.04,
-    sheen: 0.25,
-    sheenRoughness: 0.45,
-    sheenColor: new Color("#3a3f52"),
-    envMap,
-    envMapIntensity: 0.18,
-  });
-  material.userData.textures = [web, emblem];
+type Paint = {
+  uniforms: Record<string, { value: unknown }>;
+  // GLSL : déclarations, peinture de diffuseColor, puis rugosité et émission.
+  declare: string;
+  color: string;
+  roughness?: string;
+  emissive?: string;
+};
+
+// Branche de la peinture procédurale dans l'espace de la pose de référence.
+function paint(material: MeshPhysicalMaterial, { uniforms, declare, color, roughness = "", emissive = "" }: Paint) {
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, {
-      uWeb: { value: web },
-      uEmblem: { value: emblem },
-      uChest: { value: chest },
-      uHead: { value: head },
-      uShield: { value: new Vector2(shieldBottom, shieldTop) },
-      uRim: heroRim,
-    });
+    Object.assign(shader.uniforms, uniforms, { uRim: heroRim });
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vRest;\nvarying vec3 vRestN;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvRest = position;\nvRestN = normal;");
     shader.fragmentShader = shader.fragmentShader
       .replace(
         "#include <common>",
-        `#include <common>
-varying vec3 vRest;
-varying vec3 vRestN;
-uniform sampler2D uWeb;
-uniform sampler2D uEmblem;
-uniform vec3 uChest;
-uniform vec3 uHead;
-uniform vec2 uShield;
-uniform vec3 uRim;
-
-float ellipseMask(vec2 p, float angle, vec2 radii) {
-  p = mat2(cos(angle), -sin(angle), sin(angle), cos(angle)) * p;
-  return 1.0 - smoothstep(0.86, 1.0, length(p / radii));
-}
-
-// Demi-largeur de l'écusson selon la hauteur (0 = pointe, 1 = col).
-float shieldHalfWidth(float t) {
-  if (t < 0.16) return mix(0.0, 0.065, smoothstep(0.0, 0.16, t));
-  if (t < 0.5) return mix(0.065, 0.105, (t - 0.16) / 0.34);
-  if (t < 0.8) return mix(0.105, 0.165, smoothstep(0.5, 0.8, t));
-  return mix(0.165, 0.075, smoothstep(0.8, 1.0, t));
-}`,
+        `#include <common>\nvarying vec3 vRest;\nvarying vec3 vRestN;\nuniform vec3 uRim;\n${declare}`,
       )
-      .replace(
-        "#include <color_fragment>",
-        `#include <color_fragment>
-vec3 restN = normalize(vRestN);
-
-// Plastron blanc : même découpe devant et dans le dos, flancs noirs.
-float shieldT = (vRest.y - uShield.x) / (uShield.y - uShield.x);
-float shieldMask = 0.0;
-float seam = 0.0;
-if (shieldT > 0.0 && shieldT < 1.06 && abs(vRest.x) < 0.2) {
-  float edge = abs(vRest.x) - shieldHalfWidth(min(shieldT, 1.0));
-  shieldMask = 1.0 - smoothstep(-0.002, 0.002, edge);
-  seam = 1.0 - smoothstep(0.0015, 0.0045, abs(edge + 0.004));
-}
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.9, 0.93), shieldMask);
-
-vec3 tri = pow(abs(restN), vec3(4.0));
-tri /= (tri.x + tri.y + tri.z);
-float webLine = texture2D(uWeb, vRest.zy * 3.4).r * tri.x
-  + texture2D(uWeb, vRest.xz * 3.4).r * tri.y
-  + texture2D(uWeb, vRest.xy * 3.4).r * tri.z;
-// Motif de toile discret, gris anthracite sur le tissu noir.
-float luma = dot(diffuseColor.rgb, vec3(0.333));
-// Le blanc (tête, plastron) reste lisse comme sur le concept.
-diffuseColor.rgb += 0.022 * webLine * (1.0 - smoothstep(0.1, 0.3, luma));
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.38, 0.39, 0.43), seam * 0.85);
-
-// Emblèmes : projection plane avant / arrière sur le plastron.
-vec2 front = (vRest.xy - uChest.xy) / 0.115 * 0.5 + 0.5;
-if (restN.z > 0.25 && vRest.z > uChest.z + 0.03 && all(greaterThan(front, vec2(0.0))) && all(lessThan(front, vec2(1.0)))) {
-  vec4 e = texture2D(uEmblem, front);
-  diffuseColor.rgb = mix(diffuseColor.rgb, e.rgb, e.a);
-}
-vec2 back = (vRest.xy - uChest.xy) / 0.1 * 0.5 + 0.5;
-back.x = 1.0 - back.x;
-if (restN.z < -0.25 && vRest.z < uChest.z - 0.03 && all(greaterThan(back, vec2(0.0))) && all(lessThan(back, vec2(1.0)))) {
-  vec4 e = texture2D(uEmblem, back);
-  diffuseColor.rgb = mix(diffuseColor.rgb, e.rgb, e.a);
-}
-
-// Masque : grandes taches noires arrondies, yeux blancs en amande.
-float lens = 0.0;
-if (restN.z > 0.15 && vRest.z > uHead.z + 0.02 && vRest.y > uHead.y + 0.1) {
-  for (int i = 0; i < 2; i++) {
-    float side = i == 0 ? 1.0 : -1.0;
-    vec2 p = vRest.xy - (uHead.xy + vec2(side * 0.05, 0.168));
-    float patchMask = ellipseMask(p, side * -0.35, vec2(0.05, 0.058));
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.02), patchMask);
-    float l = ellipseMask(p + vec2(side * 0.004, -0.004), side * 0.38, vec2(0.03, 0.013));
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), l);
-    lens = max(lens, l);
-  }
-}`,
-      )
-      .replace(
-        "#include <roughnessmap_fragment>",
-        "#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.34, shieldMask);",
-      )
+      .replace("#include <color_fragment>", `#include <color_fragment>\n${color}`)
+      .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>\n${roughness}`)
       .replace(
         "#include <emissivemap_fragment>",
         `#include <emissivemap_fragment>
-totalEmissiveRadiance += vec3(0.8, 0.88, 1.0) * lens * 0.8;
+${emissive}
 // Contre-jour : liseré coloré sur les bords de la silhouette.
 float rimF = pow(clamp(1.0 - abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0), 4.0);
 totalEmissiveRadiance += uRim * rimF;`,
       );
   };
+  // Deux peintures différentes ne doivent pas partager le même programme.
+  material.customProgramCacheKey = () => color;
   return material;
+}
+
+// Pelage façon peluche et visage kawaii.
+function furMaterial(head: Vector3, envMap: Texture | null) {
+  return paint(
+    new MeshPhysicalMaterial({
+      vertexColors: true,
+      roughness: 0.85,
+      sheen: 0.4,
+      sheenRoughness: 0.5,
+      sheenColor: new Color("#59607a"),
+      envMap,
+      envMapIntensity: 0.22,
+    }),
+    {
+      uniforms: { uHead: { value: head } },
+      declare: `uniform vec3 uHead;
+
+// Masque d'ellipse au bord antialiasé, quelle que soit la distance.
+float blob(vec2 p, float angle, vec2 radii) {
+  p = mat2(cos(angle), -sin(angle), sin(angle), cos(angle)) * p;
+  float d = (length(p / radii) - 1.0) * min(radii.x, radii.y);
+  float w = max(fwidth(d), 0.0008);
+  return 1.0 - smoothstep(-w, w, d);
+}
+// Arc de cercle inférieur (sourire).
+float smile(vec2 p, float r) {
+  float d = abs(length(p) - r) - 0.0035;
+  float w = max(fwidth(d), 0.0008);
+  return (1.0 - smoothstep(-w, w, d)) * step(p.y, 0.0);
+}`,
+      color: `float eye = 0.0;
+float shine = 0.0;
+vec2 face = vRest.xy - uHead.xy;
+// Symétrie gauche / droite : une seule moitié à décrire.
+vec2 half_ = vec2(abs(face.x), face.y);
+float patch_ = blob(half_ - vec2(0.118, 0.232), 0.45, vec2(0.066, 0.084));
+float eye_ = blob(half_ - vec2(0.108, 0.24), 0.0, vec2(0.043, 0.048));
+float blush = 1.0 - smoothstep(0.3, 1.0, length((half_ - vec2(0.2, 0.15)) / vec2(0.05, 0.034)));
+float mouth = max(smile(half_ - vec2(0.021, 0.138), 0.021), 0.0);
+// Les reflets sont du même côté sur les deux yeux.
+vec2 eyeP = vec2(face.x - sign(face.x) * 0.108, face.y - 0.24);
+float shine_ = max(blob(eyeP - vec2(0.013, 0.017), 0.0, vec2(0.0145)), blob(eyeP + vec2(0.014, 0.017), 0.0, vec2(0.0065)));
+if (vRest.z > uHead.z + 0.05 && vRestN.z > 0.0) {
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.32, 0.36), blush * 0.6);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.03), mouth);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.035, 0.033, 0.04), patch_);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.004), eye_);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), shine_);
+  eye = eye_;
+  shine = shine_;
+}`,
+      roughness: "roughnessFactor = mix(roughnessFactor, 0.12, eye);",
+      emissive: "totalEmissiveRadiance += vec3(0.55) * shine;",
+    },
+  );
+}
+
+// T-shirt en coton : couleur unie, impressions devant et dans le dos.
+function shirtMaterial(chest: Vector3, print: { front: Texture; back: Texture }, envMap: Texture | null) {
+  return paint(
+    new MeshPhysicalMaterial({
+      color: SHIRT_COLOR,
+      roughness: 0.9,
+      sheen: 0.3,
+      sheenRoughness: 0.6,
+      sheenColor: new Color("#a78bfa"),
+      envMap,
+      envMapIntensity: 0.25,
+    }),
+    {
+      uniforms: {
+        uChest: { value: chest },
+        uFront: { value: print.front },
+        uBack: { value: print.back },
+        uHem: { value: HEM_Y },
+      },
+      declare: "uniform vec3 uChest;\nuniform sampler2D uFront;\nuniform sampler2D uBack;\nuniform float uHem;",
+      color: `// Couture de l'ourlet.
+float stitch = 1.0 - smoothstep(0.0012, 0.003, abs(vRest.y - uHem - 0.024));
+diffuseColor.rgb *= 1.0 - 0.3 * stitch;
+// Impressions carrées projetées à plat ; le dos est retourné pour être lisible.
+vec2 uvP = (vRest.xy - vec2(uChest.x, uChest.y - 0.085)) / 0.4;
+bool isFront = vRestN.z > 0.0;
+if (!isFront) uvP.x = -uvP.x;
+uvP += 0.5;
+// Échantillonnage hors des branches : les dérivées restent valides.
+vec4 inkFront = texture2D(uFront, uvP);
+vec4 inkBack = texture2D(uBack, uvP);
+if (all(greaterThan(uvP, vec2(0.0))) && all(lessThan(uvP, vec2(1.0)))) {
+  vec4 ink = isFront ? inkFront : inkBack;
+  diffuseColor.rgb = mix(diffuseColor.rgb, ink.rgb, ink.a);
+}`,
+    },
+  );
 }

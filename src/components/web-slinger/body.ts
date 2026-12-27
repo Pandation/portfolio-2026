@@ -7,6 +7,7 @@ import {
   Group,
   MathUtils,
   MeshPhysicalMaterial,
+  Quaternion,
   type Texture,
   Skeleton,
   SkinnedMesh,
@@ -15,50 +16,113 @@ import {
 } from "three";
 
 // ---------------------------------------------------------------------------
-// Corps de Pandaman, généré en code : silhouette élancée, costume noir et blanc.
-// 1. un squelette (mêmes noms d'articulations que les poses) mis en A-pose ;
-// 2. des volumes attachés aux os, fusionnés par union lisse dans un champ de
-//    distance signée (corps), et un second champ plus fin pour les mains ;
-// 3. extraction d'une surface continue (surface nets), recalée sur le champ,
-//    avec des normales exactes (gradient) pour un rendu sans facettes ;
-// 4. poids de skinning déduits des volumes les plus proches.
-// Tout le costume est peint par shader dans l'espace de la pose de référence :
-// les découpes restent nettes à toute distance et suivent le corps sans UV.
+// Corps de Pandaman : silhouette athlétique, costume noir et blanc.
+// - Tronc, membres et mains : anatomie réelle, chargée depuis BODY_URL (corps
+//   de base MakeHuman, CC0, préparé par assets-src/web-slinger/body/build.mjs).
+// - Masque à oreilles et chaussures : volumes fusionnés dans un champ de
+//   distance signée, puis extraits en surface continue (surface nets).
+// Tout le costume est peint par shader à partir de repères calculés dans la
+// pose de référence (partie du corps, distance le long du membre) : les
+// découpes restent nettes à toute distance et suivent le corps sans UV.
 // ---------------------------------------------------------------------------
 
-export const HIP_HEIGHT = 0.99;
+export const BODY_URL = "/models/pandaman-body.bin";
+
+// Hauteur du bassin quand le héros est debout, jambes tendues.
+export const HIP_HEIGHT = 0.976;
 
 // Liseré de contre-jour, teinté par le panneau actif (piloté par le Director).
 export const heroRim = { value: new Color(0, 0, 0) };
 
 type V3 = [number, number, number];
 
-type BoneSpec = { name: string; parent?: string; pos: V3; bind?: V3 };
+type BodyFile = {
+  vertices: number;
+  triangles: number;
+  scale: number;
+  bones: string[];
+  joints: Record<string, V3>;
+};
 
-// Écartement des bras et des jambes dans la pose de référence.
-const ARM_SPREAD = 0.75;
-const LEG_SPREAD = 0.12;
+function parseBody(buffer: ArrayBuffer) {
+  const size = new Uint32Array(buffer, 0, 1)[0];
+  const info: BodyFile = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 4, size)));
+  let offset = 4 + size;
+  const n = info.vertices;
+  const packed = new Int16Array(buffer, offset, n * 3);
+  offset += packed.byteLength;
+  const skinIndex = new Uint8Array(buffer, offset, n * 4);
+  offset += n * 4;
+  const skinWeight = new Uint8Array(buffer, offset, n * 4);
+  offset += n * 4;
+  const index = new Uint16Array(buffer, offset, info.triangles * 3);
+  return {
+    info,
+    positions: Float32Array.from(packed, (x) => x * info.scale),
+    skinIndex: Uint16Array.from(skinIndex),
+    skinWeight: Float32Array.from(skinWeight, (x) => x / 255),
+    index,
+  };
+}
 
-// Pose de référence en A : bras écartés pour ne pas fusionner avec le buste.
-// Les poses du Director remplacent ces rotations, la géométrie suit.
-const BONES: BoneSpec[] = [
-  { name: "hips", pos: [0, HIP_HEIGHT, 0] },
-  { name: "spine", parent: "hips", pos: [0, 0.06, 0] },
-  { name: "chest", parent: "spine", pos: [0, 0.2, 0] },
-  { name: "head", parent: "chest", pos: [0, 0.295, 0] },
-  { name: "shoulderL", parent: "chest", pos: [0.172, 0.235, -0.008], bind: [0, 0, ARM_SPREAD] },
-  { name: "elbowL", parent: "shoulderL", pos: [0, -0.29, 0] },
-  { name: "handL", parent: "elbowL", pos: [0, -0.32, 0] },
-  { name: "shoulderR", parent: "chest", pos: [-0.172, 0.235, -0.008], bind: [0, 0, -ARM_SPREAD] },
-  { name: "elbowR", parent: "shoulderR", pos: [0, -0.29, 0] },
-  { name: "handR", parent: "elbowR", pos: [0, -0.32, 0] },
-  { name: "hipL", parent: "hips", pos: [0.08, -0.03, 0], bind: [0, 0, LEG_SPREAD] },
-  { name: "kneeL", parent: "hipL", pos: [0, -0.47, 0] },
-  { name: "footL", parent: "kneeL", pos: [0, -0.5, 0] },
-  { name: "hipR", parent: "hips", pos: [-0.08, -0.03, 0], bind: [0, 0, -LEG_SPREAD] },
-  { name: "kneeR", parent: "hipR", pos: [0, -0.47, 0] },
-  { name: "footR", parent: "kneeR", pos: [0, -0.5, 0] },
+// Chaînes d'os : parent, puis articulation visée. À rotation nulle, chaque
+// membre pend le long de -Y ; la pose de référence du fichier (en A) est
+// retrouvée en orientant l'os vers l'articulation suivante.
+const CHAIN: [name: string, parent: string | null, toward?: string][] = [
+  ["hips", null],
+  ["spine", "hips"],
+  ["chest", "spine"],
+  ["head", "chest"],
+  ...(["L", "R"] as const).flatMap((s): [string, string, string?][] => [
+    [`shoulder${s}`, "chest", `elbow${s}`],
+    [`elbow${s}`, `shoulder${s}`, `wrist${s}`],
+    [`wrist${s}`, `elbow${s}`, `knuckle${s}`],
+    [`hip${s}`, "hips", `knee${s}`],
+    [`knee${s}`, `hip${s}`, `ankle${s}`],
+    // La cheville garde le pied à plat dans la pose de référence.
+    [`ankle${s}`, `knee${s}`],
+  ]),
 ];
+
+function buildSkeleton(info: BodyFile) {
+  const joint = (name: string) => {
+    const [x, y, z] = info.joints[name.replace(/R$/, "L")];
+    return new Vector3(name.endsWith("R") ? -x : x, y, z);
+  };
+  const down = new Vector3(0, -1, 0);
+  const bones = new Map<string, Bone>();
+  const world = new Map<string, Quaternion>();
+  for (const [name, parent, toward] of CHAIN) {
+    const bone = new Bone();
+    bone.name = name;
+    bone.position.copy(joint(name));
+    const q = new Quaternion();
+    if (toward) q.setFromUnitVectors(down, joint(toward).sub(joint(name)).normalize());
+    world.set(name, q);
+    bone.quaternion.copy(q);
+    if (parent) {
+      const inverse = world.get(parent)!.clone().invert();
+      bone.position.sub(joint(parent)).applyQuaternion(inverse);
+      bone.quaternion.premultiply(inverse);
+      bones.get(parent)!.add(bone);
+    }
+    bones.set(name, bone);
+  }
+  // Points de contact : plante des pieds, et paume d'où part la toile.
+  for (const s of ["L", "R"]) {
+    for (const [name, parent, pos] of [
+      [`foot${s}`, `ankle${s}`, [0, -info.joints.ankleL[1], 0.11]],
+      [`hand${s}`, `wrist${s}`, [0, -0.1, 0]],
+    ] as [string, string, V3][]) {
+      const bone = new Bone();
+      bone.name = name;
+      bone.position.set(...pos);
+      bones.get(parent)!.add(bone);
+    }
+  }
+  bones.get("hips")!.updateMatrixWorld(true);
+  return bones;
+}
 
 // `cut` : plan de coupe horizontal dans le repère de l'os (semelle plate).
 type Prim = { bone: string; cut?: number } & (
@@ -85,62 +149,24 @@ function mirror(prims: Prim[]): Prim[] {
   });
 }
 
-// Coordonnées dans le repère local de chaque os. Peu de volumes, longs et
-// fondus : la musculature se devine, rien ne bosselle le dos.
+// Coordonnées dans le repère local de chaque os (côté gauche, puis miroir).
 const LEFT: Prim[] = [
-  // Épaule, bras, avant-bras
-  ell("shoulderL", [0, -0.02, 0], [0.05, 0.062, 0.052]),
-  cone("shoulderL", [0, 0, 0], [0, -0.29, 0], 0.044, 0.034),
-  ell("shoulderL", [0, -0.13, 0.008], [0.041, 0.085, 0.045]),
-  cone("elbowL", [0, 0, 0], [0, -0.265, 0], 0.035, 0.024),
-  ell("elbowL", [0, -0.075, 0], [0.04, 0.085, 0.039]),
-  // Cuisse, genou, mollet
-  cone("hipL", [0, 0, 0], [0, -0.47, 0], 0.074, 0.046),
-  ell("hipL", [0.004, -0.16, 0.012], [0.07, 0.17, 0.071]),
-  cone("kneeL", [0, 0, 0], [0, -0.43, 0], 0.046, 0.032),
-  ell("kneeL", [0.002, -0.14, -0.018], [0.045, 0.115, 0.047]),
-  // Chaussure effilée à semelle plate
-  cone("kneeL", [0, -0.45, -0.028], [0, -0.472, 0.075], 0.045, 0.039, -0.5),
-  cone("kneeL", [0, -0.472, 0.07], [0, -0.48, 0.155], 0.039, 0.029, -0.5),
-  // Fessier
-  ell("hips", [0.058, -0.045, -0.032], [0.066, 0.075, 0.062]),
   // Oreille
-  ell("head", [0.085, 0.256, -0.012], [0.05, 0.05, 0.026]),
+  ell("head", [0.072, 0.142, -0.004], [0.041, 0.041, 0.022]),
+  // Chaussure montante effilée, à semelle plate
+  cone("ankleL", [0, -0.034, -0.026], [0.003, -0.042, 0.06], 0.041, 0.041, -0.0745),
+  cone("ankleL", [0.003, -0.042, 0.06], [0.008, -0.049, 0.165], 0.041, 0.031, -0.0745),
+  cone("kneeL", [0, -0.35, -0.002], [0, -0.45, 0.002], 0.05, 0.043),
 ];
 
-const BODY: Prim[] = [
+const PARTS: Prim[] = [
   ...LEFT,
   ...mirror(LEFT),
-  // Bassin étroit, taille fine, buste en V
-  ell("hips", [0, 0, 0], [0.122, 0.09, 0.086]),
-  ell("spine", [0, 0.08, 0], [0.104, 0.15, 0.078]),
-  ell("chest", [0, 0.11, 0.004], [0.134, 0.16, 0.094]),
-  ell("chest", [0, 0.185, -0.002], [0.17, 0.075, 0.08]),
-  // Trapèzes et cou
-  cone("chest", [0, 0.24, -0.01], [0, 0.35, 0.008], 0.066, 0.045),
-  // Tête : crâne et mâchoire fine
-  ell("head", [0, 0.142, 0], [0.112, 0.132, 0.122]),
-  ell("head", [0, 0.075, 0.026], [0.079, 0.077, 0.082]),
+  // Masque : crâne, mâchoire fine, ourlet du cou
+  ell("head", [0, 0.046, 0.008], [0.092, 0.106, 0.106]),
+  ell("head", [0, -0.022, 0.032], [0.066, 0.073, 0.078]),
+  cone("head", [0, -0.02, -0.014], [0, -0.078, -0.026], 0.06, 0.064),
 ];
-
-// Main ouverte : paume, quatre doigts légèrement repliés et pouce vers l'avant.
-const FINGERS: [number, number][] = [
-  [-0.027, 0.066],
-  [-0.009, 0.078],
-  [0.01, 0.082],
-  [0.028, 0.072],
-];
-const HAND: Prim[] = [
-  cone("elbowL", [0, -0.235, 0], [0, -0.285, 0], 0.0265, 0.024),
-  ell("elbowL", [0, -0.315, 0.001], [0.019, 0.047, 0.039]),
-  ...FINGERS.flatMap(([z, length]): Prim[] => [
-    cone("elbowL", [0, -0.335, z], [-0.006, -0.34 - length * 0.6, z * 1.25], 0.0115, 0.0105),
-    cone("elbowL", [-0.006, -0.34 - length * 0.6, z * 1.25], [-0.026, -0.34 - length * 1.15, z * 1.3], 0.0105, 0.008),
-  ]),
-  cone("elbowL", [0, -0.293, 0.024], [-0.008, -0.33, 0.056], 0.014, 0.0115),
-  cone("elbowL", [-0.008, -0.33, 0.056], [-0.016, -0.362, 0.063], 0.0115, 0.009),
-];
-const HANDS: Prim[] = [...HAND, ...mirror(HAND)];
 
 // --- Distances signées (Inigo Quilez) --------------------------------------
 
@@ -373,9 +399,16 @@ export type Body = {
   dispose: () => void;
 };
 
+type Skinned = {
+  positions: ArrayLike<number>;
+  normals?: Float32Array;
+  skinIndex: Uint16Array;
+  skinWeight: Float32Array;
+  index: ArrayLike<number>;
+};
+
 // Surface d'un champ : sommets recalés sur l'isosurface, normales exactes.
-function buildGeometry(field: Field, boneCount: number) {
-  const CELL = field.cell;
+function surface(field: Field, boneCount: number): Skinned {
   const { positions, indices } = polygonize(field);
   const count = positions.length / 3;
   const normals = new Float32Array(count * 3);
@@ -388,7 +421,7 @@ function buildGeometry(field: Field, boneCount: number) {
     for (let step = 0; step < 2; step++) {
       const [px, py, pz] = [positions[v * 3], positions[v * 3 + 1], positions[v * 3 + 2]];
       gradient(field, px, py, pz, n);
-      const d = MathUtils.clamp(evalField(field, px, py, pz), -CELL / 2, CELL / 2);
+      const d = MathUtils.clamp(evalField(field, px, py, pz), -field.cell / 2, field.cell / 2);
       positions[v * 3] -= n.x * d;
       positions[v * 3 + 1] -= n.y * d;
       positions[v * 3 + 2] -= n.z * d;
@@ -402,9 +435,8 @@ function buildGeometry(field: Field, boneCount: number) {
     boneScore.fill(0);
     for (const c of field.compiled) {
       const d = Math.max(evalPrim(c, x, y, z), 0);
-      boneScore[c.boneIndex] = Math.max(boneScore[c.boneIndex], Math.exp(-d / 0.022));
+      boneScore[c.boneIndex] = Math.max(boneScore[c.boneIndex], Math.exp(-d / 0.02));
     }
-
     const best = Array.from(boneScore, (score, i) => [score, i])
       .sort((a, b) => b[0] - a[0])
       .slice(0, 4);
@@ -414,39 +446,70 @@ function buildGeometry(field: Field, boneCount: number) {
       skinWeight[v * 4 + k] = score / total;
     });
   }
+  return { positions, normals, skinIndex, skinWeight, index: indices };
+}
+
+const ARM = ["shoulder", "elbow", "wrist"];
+const LEG = ["hip", "knee", "ankle"];
+
+// Ajoute les repères du costume : aPart (bras, jambe, tête) et aLimb (distance
+// depuis l'épaule ou la hanche, puis écart à l'axe vers l'extérieur et l'avant).
+function toGeometry(data: Skinned, bones: Map<string, Bone>, order: string[]) {
+  const count = data.positions.length / 3;
+  const part = new Float32Array(count * 3);
+  const limb = new Float32Array(count * 3);
+  const inverse = order.map((name) => bones.get(name)!.matrixWorld.clone().invert());
+  const start = order.map((name) => {
+    const chain = [ARM, LEG].find((c) => c.includes(name.slice(0, -1)));
+    if (!chain) return 0;
+    const side = name.slice(-1);
+    return chain
+      .slice(1, chain.indexOf(name.slice(0, -1)) + 1)
+      .reduce((sum, joint) => sum + bones.get(joint + side)!.position.length(), 0);
+  });
+  const p = new Vector3();
+  for (let v = 0; v < count; v++) {
+    let dominant = -1;
+    let best = 0;
+    for (let k = 0; k < 4; k++) {
+      const bone = data.skinIndex[v * 4 + k];
+      const weight = data.skinWeight[v * 4 + k];
+      const base = order[bone].slice(0, -1);
+      const slot = ARM.includes(base) ? 0 : LEG.includes(base) ? 1 : order[bone] === "head" ? 2 : -1;
+      if (slot >= 0) part[v * 3 + slot] += weight;
+      if ((slot === 0 || slot === 1) && weight > best) [best, dominant] = [weight, bone];
+    }
+    if (dominant < 0) continue;
+    p.set(data.positions[v * 3], data.positions[v * 3 + 1], data.positions[v * 3 + 2]).applyMatrix4(inverse[dominant]);
+    limb.set([start[dominant] - p.y, order[dominant].endsWith("R") ? -p.x : p.x, p.z], v * 3);
+  }
 
   const geometry = new BufferGeometry();
-  geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
-  geometry.setAttribute("normal", new Float32BufferAttribute(normals, 3));
-  geometry.setAttribute("skinIndex", new Uint16BufferAttribute(skinIndex, 4));
-  geometry.setAttribute("skinWeight", new Float32BufferAttribute(skinWeight, 4));
-  geometry.setIndex(indices);
+  geometry.setAttribute("position", new Float32BufferAttribute(data.positions, 3));
+  geometry.setAttribute("skinIndex", new Uint16BufferAttribute(data.skinIndex, 4));
+  geometry.setAttribute("skinWeight", new Float32BufferAttribute(data.skinWeight, 4));
+  geometry.setAttribute("aPart", new Float32BufferAttribute(part, 3));
+  geometry.setAttribute("aLimb", new Float32BufferAttribute(limb, 3));
+  geometry.setIndex(Array.from(data.index));
+  if (data.normals) geometry.setAttribute("normal", new Float32BufferAttribute(data.normals, 3));
+  else geometry.computeVertexNormals();
   return geometry;
 }
 
-export function buildBody(envMap: Texture | null = null): Body {
-  const bones = new Map<string, Bone>();
-  for (const spec of BONES) {
-    const bone = new Bone();
-    bone.name = spec.name;
-    bone.position.set(...spec.pos);
-    if (spec.bind) bone.rotation.set(...spec.bind);
-    bones.set(spec.name, bone);
-    if (spec.parent) bones.get(spec.parent)!.add(bone);
-  }
-  const order = BONES.map((b) => b.name);
-  const hips = bones.get("hips")!;
-  hips.updateMatrixWorld(true);
-
-  const parts = [
-    buildGeometry({ compiled: compile(BODY, bones, order), cell: 0.0085, smooth: 0.034 }, order.length),
-    buildGeometry({ compiled: compile(HANDS, bones, order), cell: 0.0048, smooth: 0.011 }, order.length),
+export function buildBody(file: ArrayBuffer, envMap: Texture | null = null): Body {
+  const { info, positions, skinIndex, skinWeight, index } = parseBody(file);
+  const bones = buildSkeleton(info);
+  const order = info.bones;
+  const parts = surface({ compiled: compile(PARTS, bones, order), cell: 0.0072, smooth: 0.028 }, order.length);
+  const geometries = [
+    toGeometry({ positions, skinIndex, skinWeight, index }, bones, order),
+    toGeometry(parts, bones, order),
   ];
   const material = suitMaterial(bones, envMap);
   const skeleton = new Skeleton(order.map((name) => bones.get(name)!));
   const object = new Group();
-  object.add(hips);
-  for (const geometry of parts) {
+  object.add(bones.get("hips")!);
+  for (const geometry of geometries) {
     const mesh = new SkinnedMesh(geometry, material);
     mesh.frustumCulled = false;
     object.add(mesh);
@@ -456,7 +519,7 @@ export function buildBody(envMap: Texture | null = null): Body {
   return {
     object,
     dispose: () => {
-      parts.forEach((geometry) => geometry.dispose());
+      geometries.forEach((geometry) => geometry.dispose());
       material.dispose();
       skeleton.dispose();
     },
@@ -484,16 +547,12 @@ function suitMaterial(bones: Map<string, Bone>, envMap: Texture | null) {
     uHips: { value: at("hips") },
     uChest: { value: at("chest") },
     uHead: { value: at("head") },
-    uShoulder: { value: at("shoulderL") },
-    uArm: { value: new Vector3(Math.sin(ARM_SPREAD), -Math.cos(ARM_SPREAD), 0) },
-    uHip: { value: at("hipL") },
-    uLegSlope: { value: Math.tan(LEG_SPREAD) },
   };
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vRest;\nvarying vec3 vRestN;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvRest = position;\nvRestN = normal;");
+      .replace("#include <common>", "#include <common>\nattribute vec3 aPart;\nattribute vec3 aLimb;\nvarying vec3 vPart;\nvarying vec3 vLimb;\nvarying vec3 vRest;\nvarying vec3 vRestN;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvRest = position;\nvRestN = normal;\nvPart = aPart;\nvLimb = aLimb;");
     shader.fragmentShader = shader.fragmentShader
       .replace(
         "#include <common>",
@@ -504,10 +563,8 @@ uniform vec3 uRim;
 uniform vec3 uHips;
 uniform vec3 uChest;
 uniform vec3 uHead;
-uniform vec3 uShoulder;
-uniform vec3 uArm;
-uniform vec3 uHip;
-uniform float uLegSlope;
+varying vec3 vPart;
+varying vec3 vLimb;
 
 // 1 à l'intérieur (d < 0), bord d'un pixel quelle que soit la distance.
 float inside(float d) {
@@ -534,63 +591,56 @@ float yinYang(vec2 p) {
 vec3 p = vec3(abs(vRest.x), vRest.yz);
 float isFront = step(0.0, vRestN.z);
 
-// Buste blanc effilé entre l'empiècement noir des épaules et le bassin noir.
-float yoke = uChest.y - 0.005 + p.x * 0.75;
-float belt = uHips.y - 0.02 + p.x * 1.05;
-float white = inside(p.y - yoke) * inside(belt - p.y);
-// Couture centrale et pinces, à l'encre sur le blanc.
-float seam = max(inside(p.x - 0.0016), inside(abs(p.x - 0.052 - (p.y - uHips.y) * 0.1) - 0.0013));
-white *= 1.0 - seam * 0.75;
+float arm = inside(0.5 - vPart.x);
+float leg = inside(0.5 - vPart.y);
+float t = vLimb.x;
 
-// Bras : t = distance à l'épaule le long du membre.
-vec3 q = p - uShoulder;
-float t = dot(q, uArm);
-float axis = length(q - uArm * t);
-float arm = step(0.0, t) * (1.0 - step(0.075 + 0.05 * step(0.3, t), axis));
-white *= 1.0 - arm;
-// Trois griffures sur l'avant-bras, un bracelet au poignet.
-float outer = dot(vec2(p.x < 0.0 ? 0.0 : vRestN.x * sign(vRest.x), vRestN.y), vec2(-uArm.y, uArm.x));
+// Plastron blanc en V : large sous les épaules, pointe au bassin, flancs noirs.
+float yoke = uChest.y - 0.005 + p.x * 0.95;
+float rise = p.y - uHips.y - 0.005;
+float panel = min(rise * 0.95, 0.07 + max(rise - 0.074, 0.0) * 0.36);
+float white = inside(p.y - yoke) * inside(p.x - panel);
+// Coutures à l'encre : ligne centrale et pinces qui suivent le V.
+float seam = max(inside(p.x - 0.0016), inside(abs(p.x - panel * 0.58) - 0.0013));
+white *= (1.0 - seam * 0.75) * (1.0 - arm) * (1.0 - leg);
+
+// Trois griffures sur l'extérieur de l'avant-bras, un bracelet au poignet.
 float claw = 0.0;
 for (int i = 0; i < 3; i++) {
-  float c = 0.375 + float(i) * 0.036;
-  float taper = 0.0075 * (1.0 - pow(abs(q.z) / 0.034, 2.0));
-  claw = max(claw, inside(abs(t - c - q.z * 0.55) - taper));
+  float c = 0.35 + float(i) * 0.038;
+  float taper = 0.009 * (1.0 - pow(abs(vLimb.z) / 0.042, 2.0));
+  claw = max(claw, inside(abs(t - c - vLimb.z * 0.55) - taper));
 }
-white = max(white, arm * claw * step(0.05, outer));
-white = max(white, arm * inside(abs(t - 0.545) - 0.006));
+white = max(white, arm * claw * step(0.004, vLimb.y));
+white = max(white, arm * inside(abs(t - 0.505) - 0.006));
 
-// Jambes : liseré extérieur, genou souligné, chaussures à semelle blanche.
-float legX = uHip.x + (uHip.y - p.y) * uLegSlope;
-float leg = step(p.y, uHips.y - 0.03) * (1.0 - arm);
-float stripe = inside(abs(p.z + 0.004) - 0.0085) * step(legX, p.x) * step(0.27, p.y);
-float cuff = inside(abs(p.y - 0.25 + p.z * 0.5) - 0.007);
-float sole = inside(p.y - 0.017);
-float toe = inside(0.118 - p.z + (p.y - 0.03) * 0.6) * step(p.y, 0.12);
+// Jambes : liseré extérieur, revers et chaussures à semelle blanche.
+float stripe = inside(abs(vLimb.z - 0.004) - 0.009) * step(0.0, vLimb.y) * step(t, 0.78) * inside(0.06 - t);
+float cuff = inside(abs(p.y - 0.19 + (p.z - 0.02) * 0.4) - 0.007);
+float sole = inside(p.y - 0.016);
+float toe = inside(0.15 - p.z + (p.y - 0.03) * 0.6) * step(p.y, 0.12);
 white = max(white, leg * max(max(stripe, cuff), max(sole, toe)));
 
-// Emblème : grand yin yang dans le dos, plus petit sur la poitrine.
-float radius = mix(0.082, 0.056, isFront);
-vec2 e = (vRest.xy - vec2(0.0, uChest.y + mix(0.135, 0.13, isFront))) / radius;
+// Emblème : grand yin yang entre les omoplates, plus petit sur la poitrine.
+float radius = mix(0.1, 0.064, isFront);
+vec2 e = (vRest.xy - vec2(0.0, uChest.y + mix(0.142, 0.16, isFront))) / radius;
 if (isFront < 0.5) e.x = -e.x;
-float torso = step(axis, 10.0) * (1.0 - arm);
-float disc = inside(length(e) - 1.0);
-float ring = inside(length(e) - 1.13);
-float sign_ = yinYang(e);
-white = mix(white, 1.0, ring * torso);
-white = mix(white, sign_, disc * torso);
+float torso = (1.0 - arm) * (1.0 - leg);
+white = mix(white, 1.0, inside(length(e) - 1.13) * torso);
+white = mix(white, yinYang(e), inside(length(e) - 1.0) * torso);
 
 // Masque : blanc, oreilles noires, taches et yeux.
 vec2 face = p.xy - uHead.xy;
-float mask = inside(uHead.y + 0.012 - p.y - p.z * 0.12);
-float ear = inside((length((p - uHead - vec3(0.085, 0.256, -0.012)) / vec3(0.056, 0.057, 0.034)) - 1.0) * 0.045);
+float mask = inside(0.5 - vPart.z) * inside(uHead.y - 0.074 - p.y - (p.z - uHead.z) * 0.25);
+white = mix(white, 0.0, inside(0.5 - vPart.z));
+float ear = inside((length((p - uHead - vec3(0.072, 0.142, -0.004)) / vec3(0.046, 0.047, 0.029)) - 1.0) * 0.04);
 white = mix(white, 1.0 - ear, mask);
-float lens = 0.0;
 float faceSide = mask * isFront * step(uHead.z + 0.02, p.z);
-float patch_ = inside(ellipse(face - vec2(0.049, 0.137), 0.5, vec2(0.036, 0.05)));
+float patch_ = inside(ellipse(face - vec2(0.041, 0.034), 0.5, vec2(0.031, 0.044)));
 // Œil : amande large, coupée par un sourcil oblique.
-float eyeD = max(ellipse(face - vec2(0.047, 0.137), -0.35, vec2(0.0285, 0.024)), face.y - 0.139 - face.x * 0.28);
-lens = inside(eyeD) * faceSide;
-float nose = inside(ellipse(vec2(face.x, face.y - 0.088), 0.0, vec2(0.0135, 0.0085)));
+float eyeD = max(ellipse(face - vec2(0.04, 0.034), -0.35, vec2(0.0255, 0.021)), face.y - 0.036 - face.x * 0.28);
+float lens = inside(eyeD) * faceSide;
+float nose = inside(ellipse(vec2(face.x, face.y + 0.012), 0.0, vec2(0.0115, 0.0072)));
 white = mix(white, 0.0, max(patch_, nose) * faceSide);
 white = max(white, lens);
 
@@ -602,8 +652,11 @@ diffuseColor.rgb = mix(vec3(0.016, 0.014, 0.026), vec3(0.88, 0.87, 0.9), white);
 totalEmissiveRadiance += vec3(0.75, 0.8, 1.0) * lens * 0.5;
 // Contre-jour franc, plus large sur les noirs : il dessine la silhouette.
 float facing = clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0);
-float rimEdge = mix(0.42, 0.28, white);
+float rimEdge = mix(0.3, 0.22, white);
 float rimF = 1.0 - smoothstep(rimEdge - 0.04, rimEdge, facing);
+// Reflet d'encre bleutée sur les noirs : il révèle les muscles.
+float shine = smoothstep(0.66, 0.7, dot(normal, normalize(vec3(-0.45, 0.65, 0.62))));
+totalEmissiveRadiance += vec3(0.035, 0.03, 0.085) * shine * (1.0 - white);
 totalEmissiveRadiance += (uRim * 0.7 + vec3(0.09, 0.04, 0.16)) * rimF;`,
       )
       .replace(

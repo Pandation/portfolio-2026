@@ -24,7 +24,7 @@ import { webUniforms } from "./web";
 
 const UP = new Vector3(0, 1, 0);
 const X_AXIS = new Vector3(1, 0, 0);
-const HERO_SCALE = 1.15;
+const HERO_SCALE = 1.3;
 const RIM_INTENSITY = 170;
 // Cadence des poses du héros (images par seconde).
 const POSE_FPS = 12;

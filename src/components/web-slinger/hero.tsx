@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useMemo } from "react";
-import { useThree } from "@react-three/fiber";
-import { type Group, type Object3D, PMREMGenerator } from "three";
+import { useLoader, useThree } from "@react-three/fiber";
+import { FileLoader, type Group, type Object3D, PMREMGenerator } from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import { buildBody } from "./body";
+import { BODY_URL, buildBody } from "./body";
 import { type Joint, JOINTS } from "./poses";
 
 export { HIP_HEIGHT } from "./body";
@@ -46,7 +46,9 @@ export function Hero({ ref }: { ref: React.Ref<Group> }) {
     pmrem.dispose();
     return target;
   }, [gl]);
-  const body = useMemo(() => buildBody(env.texture), [env]);
+  // Suspend la scène le temps du chargement : l'écran d'attente reste affiché.
+  const file = useLoader(FileLoader, BODY_URL, (loader) => loader.setResponseType("arraybuffer")) as ArrayBuffer;
+  const body = useMemo(() => buildBody(file, env.texture), [file, env]);
   useEffect(
     () => () => {
       body.dispose();

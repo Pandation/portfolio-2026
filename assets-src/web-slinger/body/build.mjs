@@ -1,244 +1,196 @@
-// Génère public/models/pandaman-body.bin à partir du corps de base de MakeHuman
-// (https://github.com/makehumancommunity/makehuman, assets publiés en CC0).
-// Usage : node build.mjs <dossier des sources>, qui contient base.obj, skel.json
-// (rigs/default.mhskel), weights.json (rigs/default_weights.mhw) et les cibles
-// *.t de targets/macrodetails (voir MIX).
+// Génère le modèle 3D de Pandaman d'après concept-front-light.png :
+//   public/models/pandaman.bin   maillage (moitié gauche), poids et squelette
+//   public/models/pandaman.webp  costume, de face et de dos
+// Usage : node assets-src/web-slinger/body/build.mjs [dossier de cache]
+// Le corps de base (MakeHuman, CC0) est téléchargé dans le cache au besoin.
 //
-// Format : u32 taille du JSON, JSON (joints, comptes), puis positions i16×3 (× SCALE),
-// indices de peau u8×4, poids u8×4 et triangles u16×3.
-import { readFileSync, writeFileSync } from "node:fs";
+// 1. le corps est mis dans la pose de l'image, articulation par articulation ;
+// 2. sa silhouette est ajustée à celle de l'image, ligne de pixels par ligne ;
+// 3. masque, oreilles, rangers et relief de l'équipement sont ajoutés ;
+// 4. tout est ramené à la pose du squelette, et l'image sert de texture.
+import { mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
+import { project, SIZE } from "./camera.mjs";
+import { costume } from "./costume.mjs";
+import { dropCrotch, fitPass, imageEdges, liftArmpit } from "./fit.mjs";
+import { boot, ear, mask, relief } from "./gear.mjs";
+import { BONES, loadBody } from "./makehuman.mjs";
+import { normals, soften, subdivide, topology } from "./mesh.mjs";
+import { poseBody } from "./pose.mjs";
+import { readImage, silhouetteRows } from "./silhouette.mjs";
+import { add, lerp, smooth } from "./vec.mjs";
 
-const src = process.argv[2];
-const read = (name) => readFileSync(`${src}/${name}`, "utf8");
+const IMAGE = fileURLToPath(new URL("../concept-front-light.png", import.meta.url));
+const OUT = fileURLToPath(new URL("../../../public/models/", import.meta.url));
+const NECK_CUT = 126; // caché dans le masque
+const LEG_CUT = 864; // caché dans la tige des rangers
+const BOOT_TOP = 852;
 
-// Jeune homme sec et musclé, proportions idéales.
-const MUSCLE = 0.8;
-const LEAN = 0.55;
-const MIX = [["race.t", 1]];
-for (const [m, wm] of [["maxmuscle", MUSCLE], ["averagemuscle", 1 - MUSCLE]]) {
-  for (const [w, ww] of [["minweight", LEAN], ["averageweight", 1 - LEAN]]) {
-    MIX.push([`u-${m}-${w}.t`, wm * ww], [`p-${m}-${w}.t`, wm * ww]);
-  }
-}
-const HEIGHT = 1.8;
-const SMOOTH_PASSES = 3;
-const SCALE = 2 / 32767;
+const boneIndex = Object.fromEntries(BONES.map((b, i) => [b, i]));
+const share = (weights, pattern) => [...weights].reduce((s, [b, w]) => s + (pattern.test(BONES[b]) ? w : 0), 0);
+const partOf = (weights) => (share(weights, /shoulder|elbow|wrist/) > 0.5 ? "arm" : share(weights, /hip[LR]|knee|ankle/) > 0.5 ? "leg" : "body");
 
-const verts = [];
-let quads = [];
-let group = "";
-for (const line of read("base.obj").split("\n")) {
-  const f = line.trim().split(/\s+/);
-  if (f[0] === "v") verts.push(f.slice(1, 4).map(Number));
-  else if (f[0] === "g") group = f[1];
-  else if (f[0] === "f" && group === "body") quads.push(f.slice(1).map((x) => parseInt(x) - 1));
-}
-for (const [file, weight] of MIX) {
-  for (const line of read(file).split("\n")) {
-    if (!line || line.startsWith("#")) continue;
-    const [i, x, y, z] = line.trim().split(/\s+/).map(Number);
-    verts[i][0] += x * weight;
-    verts[i][1] += y * weight;
-    verts[i][2] += z * weight;
-  }
-}
+export async function buildModel(cache) {
+  const image = await readImage(IMAGE);
+  const target = imageEdges(silhouetteRows(image));
+  const legTarget = { ...target, legIn: target.legIn.map((v, y) => (y < BOOT_TOP ? v : NaN)), legOut: target.legOut.map((v, y) => (y < BOOT_TOP ? v : NaN)) };
 
-// Mise à l'échelle : semelles à y = 0, taille fixée.
-const used = [...new Set(quads.flat())];
-const minY = Math.min(...used.map((i) => verts[i][1]));
-const maxY = Math.max(...used.map((i) => verts[i][1]));
-const k = HEIGHT / (maxY - minY);
-for (const v of verts) {
-  v[1] -= minY;
-  for (let a = 0; a < 3; a++) v[a] *= k;
-}
+  // --- Corps ---
+  const base = await loadBody(cache);
+  const pose = poseBody(base);
+  for (const i of base.axis) pose.posed[i][0] = 0;
+  const row = (q) => q.reduce((s, i) => s + project(pose.posed[i])[1], 0) / q.length;
+  const hand = (w) => share(w, /wrist/);
+  const kept = base.quads.filter((q) => (row(q) > NECK_CUT && row(q) < LEG_CUT) || q.some((i) => hand(base.skin[i]) > 0.1));
+  const ids = new Map([...new Set(kept.flat())].map((v, i) => [v, i]));
+  let quads = kept.map((q) => q.map((i) => ids.get(i)));
+  let points = [...ids.keys()].map((i) => pose.posed[i]);
+  let skins = [...ids.keys()].map((i) => base.skin[i]);
 
-const skel = JSON.parse(read("skel.json"));
-const joint = (bone, end = "head") => {
-  const ids = skel.joints[skel.bones[bone][end]];
-  return [0, 1, 2].map((a) => ids.reduce((s, i) => s + verts[i][a], 0) / ids.length);
-};
-const joints = {
-  hips: joint("root"),
-  spine: joint("spine04"),
-  chest: joint("spine02"),
-  neck: joint("neck01"),
-  head: joint("head"),
-  shoulderL: joint("upperarm01.L"),
-  elbowL: joint("lowerarm01.L"),
-  wristL: joint("wrist.L"),
-  knuckleL: joint("finger3-1.L"),
-  hipL: joint("upperleg01.L"),
-  kneeL: joint("lowerleg01.L"),
-  ankleL: joint("foot.L"),
-};
+  let topo = topology(quads, points.length);
+  const px = (p) => project(p);
+  const cloth = (_, i) => (hand(skins[i]) > 0.05 ? 0 : 1);
+  points = soften(points, topo.neighbours, cloth, [0.4, -0.42, 0.4, -0.42, 0.4, -0.42]);
+  const crotch = (p) => {
+    const [x, y] = px(p);
+    return p[2] > -0.03 ? smooth(56, 46, x) * smooth(436, 456, y) * smooth(600, 575, y) : smooth(34, 18, x) * smooth(470, 495, y) * smooth(600, 575, y);
+  };
+  points = soften(points, topo.neighbours, crotch, new Array(60).fill(0.7));
+  points = liftArmpit(dropCrotch(points));
+  const glutes = (p) => (p[2] < -0.02 ? smooth(80, 60, px(p)[0]) * smooth(478, 496, px(p)[1]) * smooth(560, 535, px(p)[1]) : 0);
+  points = soften(points, topo.neighbours, glutes, new Array(24).fill(0.6));
+  let shape = { ...topo, part: skins.map(partOf) };
+  // Plis d'aisselle, hanches et poitrine : c'est un costume, pas de la peau.
+  const folds = (p, i) => {
+    const [x, y] = px(p);
+    const armpit = smooth(74, 88, x) * smooth(134, 120, x) * smooth(275, 295, y) * smooth(362, 340, y);
+    const waist = smooth(62, 78, x) * smooth(425, 445, y) * smooth(520, 495, y);
+    const chest = p[2] > 0 && x < 84 ? 0.8 * smooth(236, 262, y) * smooth(306, 290, y) * smooth(18, 34, x) : 0;
+    return cloth(p, i) * Math.max(armpit, waist, chest);
+  };
+  points = soften(points, topo.neighbours, folds, new Array(60).fill(0.7));
+  for (const [sigma, passes] of [[14, 14], [10, 12], [8, 10], [6, 8], [5, 6], [4, 5]]) points = fitPass(points, shape, legTarget, { sigma, passes });
+  points = soften(points, topo.neighbours, (p, i) => (px(p)[1] > 300 && p[2] > 0 && px(p)[0] < 74 ? 0 : folds(p, i)), new Array(40).fill(0.7));
+  points = soften(points, topo.neighbours, crotch, new Array(16).fill(0.6));
+  points = fitPass(points, shape, legTarget, { sigma: 5, passes: 6 });
 
-// Regroupement des 163 os de MakeHuman sur notre squelette.
-const BONES = ["hips", "spine", "chest", "head", "shoulderL", "elbowL", "wristL", "shoulderR", "elbowR", "wristR", "hipL", "kneeL", "ankleL", "hipR", "kneeR", "ankleR"];
-function target(name) {
-  const side = name.endsWith(".R") ? "R" : "L";
-  if (/^(root|pelvis)/.test(name)) return [["hips", 1]];
-  if (/^spine05/.test(name)) return [["hips", 0.5], ["spine", 0.5]];
-  if (/^spine0[43]/.test(name)) return [["spine", 1]];
-  if (/^(spine|breast|clavicle|neck01)/.test(name)) return [["chest", 1]];
-  if (/^shoulder01/.test(name)) return [["chest", 0.5], [`shoulder${side}`, 0.5]];
-  if (/^upperarm/.test(name)) return [[`shoulder${side}`, 1]];
-  if (/^lowerarm/.test(name)) return [[`elbow${side}`, 1]];
-  if (/^(wrist|finger|metacarpal)/.test(name)) return [[`wrist${side}`, 1]];
-  if (/^upperleg/.test(name)) return [[`hip${side}`, 1]];
-  if (/^lowerleg/.test(name)) return [[`knee${side}`, 1]];
-  if (/^(foot|toe)/.test(name)) return [[`ankle${side}`, 1]];
-  if (/^neck02/.test(name)) return [["chest", 0.5], ["head", 0.5]];
-  return [["head", 1]];
-}
-const skin = verts.map(() => new Map());
-for (const [name, list] of Object.entries(JSON.parse(read("weights.json")).weights)) {
-  for (const [bone, share] of target(name)) {
-    const b = BONES.indexOf(bone);
-    for (const [i, w] of list) skin[i].set(b, (skin[i].get(b) ?? 0) + w * share);
-  }
-}
-
-// Le masque et les chaussures sont modélisés à part : on coupe au cou et aux chevilles.
-const neckCut = joints.neck[1] + (joints.head[1] - joints.neck[1]) * 0.55;
-const ankleCut = joints.ankleL[1] + 0.035;
-quads = quads.filter((q) => {
-  const y = q.reduce((s, i) => s + verts[i][1], 0) / q.length;
-  return y < neckCut && y > ankleCut;
-});
-
-// Lissage léger du tronc et des membres (pas des mains) : la peau devient costume.
-const neighbours = new Map();
-for (const q of quads) {
-  q.forEach((a, j) => {
-    const b = q[(j + 1) % q.length];
-    for (const [m, n] of [[a, b], [b, a]]) (neighbours.get(m) ?? neighbours.set(m, new Set()).get(m)).add(n);
+  ({ points, skins, quads } = subdivide(quads, points, skins));
+  topo = topology(quads, points.length);
+  shape = { ...topo, part: skins.map(partOf) };
+  points = fitPass(points, shape, legTarget, { sigma: 4, passes: 4 });
+  // Plastron : zones claires de l'image, emblème compris.
+  const isWhite = (dx, y) => (dx < 48 && y > 205 && y < 300 ? 1 : y > 180 && dx < 112 ? smooth(110, 190, image.L[Math.round(y) * SIZE + Math.round(512 + dx)]) : 0);
+  let n = normals(points, quads);
+  const raised = points.map((p, i) => add(p, relief(p, n[i], shape.part[i], isWhite)));
+  points = raised.map((p, i) => (points[i][0] === 0 ? [0, p[1], p[2]] : p));
+  points = soften(points, topo.neighbours, (p, i) => (px(p)[0] < 74 ? 0 : 0.8 * folds(p, i)), new Array(16).fill(0.6));
+  const chest = (p) => (p[2] > 0.02 ? smooth(110, 100, px(p)[0]) * smooth(196, 212, px(p)[1]) * smooth(300, 284, px(p)[1]) : 0);
+  points = soften(points, topo.neighbours, chest, new Array(50).fill(0.6));
+  for (const [sigma, passes] of [[4, 4], [3, 3], [2.5, 2], [2, 2], [1.5, 1]]) points = fitPass(points, shape, legTarget, { sigma, passes, edgeOnly: true });
+  // Le cou et le bas du pantalon rentrent dans le masque et les rangers.
+  points = points.map((p) => {
+    const [x, y] = px(p);
+    if (y < 150) return [p[0] * (1 - 0.3 * smooth(148, 128, y)), p[1], p[2] - 0.012 * smooth(148, 128, y)];
+    if (y > 846 && x < 150) {
+      const c = [pose.image.ankle[0] - 0.004, 0, pose.image.ankle[2] - 0.018];
+      const r = Math.hypot(p[0] - c[0], p[2] - c[2]);
+      const k = Math.min(1, lerp(0.07, 0.034, smooth(846, 860, y)) / r);
+      return [c[0] + (p[0] - c[0]) * k, p[1], c[2] + (p[2] - c[2]) * k];
+    }
+    return p;
   });
-}
-const isHand = (i) => ["wristL", "wristR"].some((b) => (skin[i].get(BONES.indexOf(b)) ?? 0) > 0.05);
-for (let pass = 0; pass < SMOOTH_PASSES * 2; pass++) {
-  const f = pass % 2 ? -0.42 : 0.4; // Taubin : lisse sans faire maigrir
-  const next = new Map();
-  for (const [i, set] of neighbours) {
-    if (isHand(i) || set.size < 3) continue;
-    next.set(i, [0, 1, 2].map((a) => verts[i][a] + f * ([...set].reduce((s, n) => s + verts[n][a], 0) / set.size - verts[i][a])));
-  }
-  for (const [i, v] of next) verts[i] = v;
-}
 
-// Bassin lissé (c'est un costume, pas de la peau) et taille affinée.
-const inPelvis = (v) => Math.abs(v[0]) < 0.075 && v[1] > joints.hips[1] - 0.17 && v[1] < joints.hips[1] + 0.09;
-for (let pass = 0; pass < 24; pass++) {
-  const next = new Map();
-  for (const [i, set] of neighbours) {
-    if (!inPelvis(verts[i])) continue;
-    next.set(i, [0, 1, 2].map((a) => verts[i][a] * 0.5 + (0.5 * [...set].reduce((s, n) => s + verts[n][a], 0)) / set.size));
-  }
-  for (const [i, v] of next) verts[i] = v;
-}
-const armBones = ["shoulderL", "elbowL", "wristL", "shoulderR", "elbowR", "wristR"].map((b) => BONES.indexOf(b));
-for (const i of neighbours.keys()) {
-  const arm = armBones.reduce((s, b) => s + (skin[i].get(b) ?? 0), 0);
-  const waist = Math.exp(-(((verts[i][1] - joints.spine[1] - 0.03) / 0.11) ** 2)) * Math.max(0, 1 - arm);
-  verts[i][0] *= 1 - 0.13 * waist;
-}
-
-// Une passe de subdivision de Catmull-Clark, pour des contours sans facettes.
-const pts = [];
-const weights = [];
-const mix = (ids) => {
-  const m = new Map();
-  for (const w of ids) for (const [b, x] of w) m.set(b, (m.get(b) ?? 0) + x / ids.length);
-  return m;
-};
-const avg = (list) => [0, 1, 2].map((a) => list.reduce((s, p) => s + p[a], 0) / list.length);
-const facePoint = quads.map((q) => avg(q.map((i) => verts[i])));
-const edges = new Map();
-const vFaces = new Map();
-quads.forEach((q, f) =>
-  q.forEach((a, j) => {
-    const b = q[(j + 1) % q.length];
-    const key = a < b ? `${a}_${b}` : `${b}_${a}`;
-    (edges.get(key) ?? edges.set(key, { a, b, faces: [] }).get(key)).faces.push(f);
-    (vFaces.get(a) ?? vFaces.set(a, new Set()).get(a)).add(f);
-  }),
-);
-const vEdges = new Map();
-for (const e of edges.values()) for (const v of [e.a, e.b]) (vEdges.get(v) ?? vEdges.set(v, []).get(v)).push(e);
-const push = (p, w) => (pts.push(p), weights.push(w), pts.length - 1);
-const vId = new Map();
-for (const [v, es] of vEdges) {
-  const border = es.filter((e) => e.faces.length === 1);
-  let p;
-  if (border.length) p = avg([verts[v], verts[v], verts[v], ...border.map((e) => verts[e.a === v ? e.b : e.a])]);
-  else {
-    const n = es.length;
-    const F = avg([...vFaces.get(v)].map((f) => facePoint[f]));
-    const R = avg(es.map((e) => avg([verts[e.a], verts[e.b]])));
-    p = [0, 1, 2].map((a) => (F[a] + 2 * R[a] + (n - 3) * verts[v][a]) / n);
-  }
-  vId.set(v, push(p, skin[v]));
-}
-for (const e of edges.values()) {
-  const ends = [verts[e.a], verts[e.b]];
-  e.id = push(avg(e.faces.length === 2 ? [...ends, ...e.faces.map((f) => facePoint[f])] : ends), mix([skin[e.a], skin[e.b]]));
-}
-const tris = [];
-quads.forEach((q, f) => {
-  const c = push(facePoint[f], mix(q.map((i) => skin[i])));
-  q.forEach((a, j) => {
-    const edge = (x, y) => edges.get(x < y ? `${x}_${y}` : `${y}_${x}`).id;
-    const next = edge(a, q[(j + 1) % q.length]);
-    const prev = edge(q[(j + q.length - 1) % q.length], a);
-    tris.push(vId.get(a), next, c, vId.get(a), c, prev);
+  // --- Équipement ---
+  const model = { points: [], normals: [], skins: [], quads: [], kinds: [] };
+  const append = (part, skin, kind = 0) => {
+    const offset = model.points.length;
+    model.normals.push(...normals(part.points, part.quads));
+    part.points.forEach((p, i) => {
+      model.points.push(p);
+      model.skins.push(skin(p, i));
+      model.kinds.push(kind);
+    });
+    for (const q of part.quads) model.quads.push(q.map((i) => i + offset));
+  };
+  // L'entrejambe du pantalon suit les deux cuisses : il ne pend pas, accroupi.
+  skins = skins.map((w, i) => {
+    const [x, y] = px(points[i]);
+    const k = shape.part[i] === "arm" ? 0 : 0.5 * smooth(430, 540, y) * smooth(600, 560, y) * smooth(48, 18, x);
+    if (!k) return w;
+    const own = 0.5 + 0.5 * smooth(0, 26, x);
+    const out = new Map([...w].map(([b, v]) => [b, v * (1 - k)]));
+    for (const [bone, v] of [["hipL", own], ["hipR", 1 - own]]) out.set(boneIndex[bone], (out.get(boneIndex[bone]) ?? 0) + v * k);
+    return out;
   });
-});
-if (pts.length > 65535) throw new Error(`trop de sommets : ${pts.length}`);
+  append({ points, quads }, (_, i) => skins[i]);
+  const onHead = new Map([[boneIndex.head, 1]]);
+  append(mask(), () => onHead);
+  append(ear(), () => onHead, 1);
 
-const skinIndex = new Uint8Array(pts.length * 4);
-const skinWeight = new Uint8Array(pts.length * 4);
-weights.forEach((m, i) => {
-  const top = [...m].sort((a, b) => b[1] - a[1]).slice(0, 4);
-  const total = top.reduce((s, [, w]) => s + w, 0) || 1;
-  let left = 255;
-  top.forEach(([b, w], j) => {
-    const q = j === top.length - 1 ? left : Math.min(left, Math.round((w / total) * 255));
-    left -= q;
-    skinIndex[i * 4 + j] = b;
-    skinWeight[i * 4 + j] = q;
+  const boots = boot(pose.image.ankle);
+  const bootShape = { ...topology(boots.quads, boots.points.length), part: boots.points.map(() => "leg") };
+  const bootTarget = { ...target, legIn: target.legIn.map((v, y) => (y > BOOT_TOP + 4 ? v : NaN)), legOut: target.legOut.map((v, y) => (y > BOOT_TOP + 4 ? v : NaN)) };
+  for (const [sigma, passes] of [[14, 6], [9, 4], [6, 3], [4, 2], [3, 2]]) boots.points = fitPass(boots.points, bootShape, bootTarget, { sigma, passes, depth: 0.2 });
+  append(boots, (p) => {
+    const k = smooth(0.1, 0.16, p[1]);
+    return new Map([[boneIndex.ankleL, 1 - k], [boneIndex.kneeL, k]]);
   });
-});
+  return { ...model, pose, base, image };
+}
 
-const round = (v) => v.map((x) => +x.toFixed(5));
-let head = JSON.stringify({
-  vertices: pts.length,
-  scale: SCALE,
-  triangles: tris.length / 3,
-  bones: BONES,
-  joints: Object.fromEntries(Object.entries(joints).map(([n, p]) => [n, round(p)])),
-  neckCut: +neckCut.toFixed(4),
-  ankleCut: +ankleCut.toFixed(4),
-});
-head = head.padEnd(Math.ceil(head.length / 4) * 4, " ");
-const size = Buffer.alloc(4);
-size.writeUInt32LE(head.length);
-const out = fileURLToPath(new URL("../../../public/models/pandaman-body.bin", import.meta.url));
-writeFileSync(
-  out,
-  Buffer.concat([
-    size,
-    Buffer.from(head),
-    Buffer.from(new Int16Array(pts.flat().map((x) => Math.round(x / SCALE))).buffer),
-    Buffer.from(skinIndex.buffer),
-    Buffer.from(skinWeight.buffer),
-    Buffer.from(new Uint16Array(tris).buffer),
-  ]),
-);
-console.log(head, "\nboîte", [0, 1, 2].map((a) => [Math.min(...pts.map((p) => p[a])), Math.max(...pts.map((p) => p[a]))].map((x) => x.toFixed(3))));
-// Repères utiles pour caler le masque et les chaussures.
-const slice = (y, xMax = 9) => used.map((i) => verts[i]).filter((v) => Math.abs(v[1] - y) < 0.012 && Math.abs(v[0]) < xMax && v[0] > -0.001);
-for (const [n, y] of [["cou", neckCut], ["cheville", ankleCut], ["taille", joints.spine[1]], ["poitrine", joints.chest[1] + 0.12], ["mâchoire", 1.6], ["bouche", 1.63], ["yeux", 1.69], ["front", 1.74], ["semelle", 0.02], ["pied", 0.05]]) {
-  const s = slice(y, n === "poitrine" ? 0.2 : 9);
-  console.log(n, y.toFixed(3), "x", Math.min(...s.map((v) => v[0])).toFixed(3), Math.max(...s.map((v) => v[0])).toFixed(3), "z", Math.min(...s.map((v) => v[2])).toFixed(3), Math.max(...s.map((v) => v[2])).toFixed(3));
+function encode({ points, normals: ns, skins, quads, kinds, pose, base }) {
+  const SCALE = 2 / 32767;
+  const UV_SCALE = 1 / 30;
+  const count = points.length;
+  if (count * 2 > 65535) throw new Error(`trop de sommets : ${count}`);
+  const position = new Int16Array(count * 3);
+  const uv = new Int16Array(count * 2);
+  const suit = new Int8Array(count * 2);
+  const skinIndex = new Uint8Array(count * 4);
+  const skinWeight = new Uint8Array(count * 4);
+  points.forEach((p, i) => {
+    pose.unpose(p, skins[i]).forEach((x, a) => (position[i * 3 + a] = Math.round((p[0] === 0 && a === 0 ? 0 : x) / SCALE)));
+    project(p).forEach((x, a) => (uv[i * 2 + a] = Math.round(x / UV_SCALE)));
+    suit.set([Math.round(ns[i][2] * 127), kinds[i]], i * 2);
+    const top = [...skins[i]].sort((a, b) => b[1] - a[1]).slice(0, 4);
+    const total = top.reduce((s, [, w]) => s + w, 0) || 1;
+    let left = 255;
+    top.forEach(([b, w], j) => {
+      const q = j === top.length - 1 ? left : Math.min(left, Math.round((w / total) * 255));
+      left -= q;
+      skinIndex[i * 4 + j] = b;
+      skinWeight[i * 4 + j] = q;
+    });
+  });
+  const tris = [];
+  for (const [a, b, c, d] of quads) {
+    if (a !== b && b !== c && a !== c) tris.push(a, b, c);
+    if (a !== c && c !== d && a !== d) tris.push(a, c, d);
+  }
+  const left = Object.fromEntries(Object.entries(pose.joints).map(([n, p]) => [`${n}L`, p]));
+  const joints = { hips: base.joint("root"), spine: base.joint("spine04"), chest: base.joint("spine02"), neck: base.joint("neck01"), head: base.joint("head"), ...left };
+  const round = (v) => v.map((x) => +x.toFixed(5));
+  let head = JSON.stringify({
+    vertices: count,
+    triangles: tris.length / 3,
+    scale: SCALE,
+    uvScale: UV_SCALE,
+    bones: BONES,
+    joints: Object.fromEntries(Object.entries(joints).map(([n, p]) => [n, round(p)])),
+  });
+  while (Buffer.byteLength(head) % 4) head += " ";
+  const size = Buffer.alloc(4);
+  size.writeUInt32LE(Buffer.byteLength(head));
+  return Buffer.concat([size, Buffer.from(head), ...[position, uv, suit, skinIndex, skinWeight, new Uint16Array(tris)].map((a) => Buffer.from(a.buffer))]);
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const cache = process.argv[2] ?? `${tmpdir()}/pandaman-makehuman`;
+  const model = await buildModel(cache);
+  mkdirSync(OUT, { recursive: true });
+  const bin = encode(model);
+  writeFileSync(`${OUT}pandaman.bin`, bin);
+  const { size } = await costume(IMAGE, model.image, `${OUT}pandaman.webp`);
+  console.log(`${model.points.length * 2} sommets, maillage ${Math.round(bin.length / 1024)} Ko, costume ${Math.round(size / 1024)} Ko`);
 }

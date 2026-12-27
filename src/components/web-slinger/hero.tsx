@@ -2,15 +2,15 @@
 
 import { useEffect, useMemo } from "react";
 import { useLoader, useThree } from "@react-three/fiber";
-import { FileLoader, type Group, type Object3D, PMREMGenerator } from "three";
+import { FileLoader, type Group, type Object3D, PMREMGenerator, TextureLoader } from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import { BODY_URL, buildBody } from "./body";
+import { BODY_URL, buildBody, COSTUME_URL, prepareCostume } from "./body";
 import { type Joint, JOINTS } from "./poses";
 
 export { HIP_HEIGHT } from "./body";
 
 // ---------------------------------------------------------------------------
-// Le Web Slinger : Pandaman, généré en code (voir body.ts).
+// Le Web Slinger : Pandaman, d'après l'image de référence (voir body.ts).
 // Le Director pilote ses os, nommés comme les articulations des poses.
 // ---------------------------------------------------------------------------
 
@@ -48,7 +48,8 @@ export function Hero({ ref }: { ref: React.Ref<Group> }) {
   }, [gl]);
   // Suspend la scène le temps du chargement : l'écran d'attente reste affiché.
   const file = useLoader(FileLoader, BODY_URL, (loader) => loader.setResponseType("arraybuffer")) as ArrayBuffer;
-  const body = useMemo(() => buildBody(file, env.texture), [file, env]);
+  const costume = useLoader(TextureLoader, COSTUME_URL);
+  const body = useMemo(() => buildBody(file, prepareCostume(costume), env.texture), [file, costume, env]);
   useEffect(
     () => () => {
       body.dispose();

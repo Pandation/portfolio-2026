@@ -269,6 +269,7 @@ export function Director({ layout, heroRef, webRef, rimLightRef, keyLightRef }: 
         blendPoses(pose, POSES.greet, smooth(greeting / 0.5), pose);
         pose.chest[0] += breath;
         pose.shoulderR = [pose.shoulderR[0], 0, MathUtils.lerp(-0.22, pose.shoulderR[2], wave)];
+        pose.wristR = pose.wristR.map((angle) => angle * wave) as [number, number, number];
         pose.elbowR = [MathUtils.lerp(-0.25, 0, wave), 0, (pose.elbowR[2] + Math.sin(local * 11) * 0.35) * wave];
       }
       scratch.x.crossVectors(UP, facing).normalize();

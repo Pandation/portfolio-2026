@@ -35,18 +35,18 @@ const perch: Pose = {
   spine: [0.56, 0, 0],
   chest: [0.34, 0, 0],
   head: [-0.85, 0, 0],
-  shoulderL: [-0.95, 0, -0.2],
-  elbowL: [-0.08, -1.4, 0],
+  shoulderL: [-1.05, 0, -0.25],
+  elbowL: [-0.11, -1.4, 0],
   wristL: [-0.5, 0, 0],
   shoulderR: [-0.7, 0, -0.45],
   elbowR: [-1.1, 0, 0],
   wristR: [0.5, 0, 0],
   hipL: [-1.85, 0, 0.72],
   kneeL: [2.45, 0, 0],
-  ankleL: [-0.21, -0.01, 0.21],
+  ankleL: [-0.14, -0.32, 0.37],
   hipR: [-1.85, 0, -0.72],
   kneeR: [2.45, 0, 0],
-  ankleR: [-0.21, 0.01, -0.21],
+  ankleR: [-0.14, 0.32, -0.37],
 };
 
 // Impulsion : bras droit tendu pour tirer la toile.
@@ -114,15 +114,15 @@ const land: Pose = {
   shoulderL: [0.6, 0, 1.1],
   elbowL: [-0.3, 0, 0],
   wristL: [0, 0, 0],
-  shoulderR: [-1.15, 0, 0.29],
-  elbowR: [-0.08, 1.4, 0],
+  shoulderR: [-1.2, 0, 0.31],
+  elbowR: [-0.11, 1.4, 0],
   wristR: [-0.5, 0, 0],
   hipL: [-1.9, 0, 0.45],
   kneeL: [2.2, 0, 0],
-  ankleL: [0.03, -0.02, 0.16],
-  hipR: [-0.18, 0, -1.15],
+  ankleL: [0.04, -0.31, 0.26],
+  hipR: [-0.17, 0, -1.21],
   kneeR: [1.1, 0, 0],
-  ankleR: [-0.11, -0.26, 1.19],
+  ankleR: [-0.44, -0.09, 1.18],
 };
 
 // Debout, salut de la main droite (dernier arrêt) ; le Director agite l'avant-bras.
@@ -135,16 +135,35 @@ const greet: Pose = {
   wristL: [0, 0, 0],
   shoulderR: [-0.15, 0, -1.5],
   elbowR: [0, 0, -1.3],
-  wristR: [0, 0, 0],
+  wristR: [0.15, 2.5, 0],
   hipL: [-0.12, 0.2, 0.16],
   kneeL: [0.16, 0, 0],
-  ankleL: [-0.02, 0.18, -0.14],
+  ankleL: [-0.06, -0.12, -0.14],
   hipR: [0.02, -0.1, -0.08],
   kneeR: [0.03, 0, 0],
-  ankleR: [-0.04, -0.1, 0.08],
+  ankleR: [-0.06, 0.1, 0.08],
 };
 
-export const POSES = { perch, jump, swing, flip, land, greet };
+// Pose exacte de l'image de référence, pour comparer dans l'atelier.
+const model: Pose = {
+  spine: [0, 0, 0],
+  chest: [0, 0, 0],
+  head: [0, 0, 0],
+  shoulderL: [0.092, 0.053, 0.332],
+  elbowL: [-0.559, 0.313, 0],
+  wristL: [0.045, 0.052, -0.009],
+  shoulderR: [0.092, -0.053, -0.332],
+  elbowR: [-0.559, -0.313, 0],
+  wristR: [0.045, -0.052, 0.009],
+  hipL: [-0.08, -0.003, 0.158],
+  kneeL: [0.127, -0.004, -0.054],
+  ankleL: [-0.048, -0.008, -0.104],
+  hipR: [-0.08, 0.003, -0.158],
+  kneeR: [0.127, 0.004, 0.054],
+  ankleR: [-0.048, 0.008, 0.104],
+};
+
+export const POSES = { model, perch, jump, swing, flip, land, greet };
 export type PoseName = keyof typeof POSES;
 
 export function blendPoses(a: Pose, b: Pose, t: number, out: Pose): Pose {

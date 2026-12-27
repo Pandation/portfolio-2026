@@ -262,18 +262,14 @@ export function Director({ layout, heroRef, webRef, rimLightRef, keyLightRef }: 
         facing.copy(camera.position).sub(destination.perch).setY(0).normalize();
         turnSpeed = 7;
         root.position.y += Math.sin(Math.PI * Math.min(greeting / 0.5, 1)) * 0.18;
+        // Il se redresse, puis agite l'avant-bras ; entre deux saluts, le bras retombe.
         const local = greeting % GREET_PERIOD;
         const wave = smooth(local / 0.4) * (1 - smooth((local - GREET_WAVE) / 0.5));
-        const swish = Math.sin(local * 11);
-        pose.shoulderR = [
-          MathUtils.lerp(pose.shoulderR[0], 0, wave),
-          0,
-          MathUtils.lerp(pose.shoulderR[2], -2.2 + swish * 0.12, wave),
-        ];
-        pose.elbowR = [MathUtils.lerp(pose.elbowR[0], 0, wave), 0, swish * 0.35 * wave];
-        // Regard vers le visiteur, tête penchée pendant le coucou.
-        const look = smooth(greeting / 0.5);
-        pose.head = [MathUtils.lerp(pose.head[0], -0.12, look), pose.head[1] * (1 - look), 0.12 * wave];
+        const breath = pose.chest[0] - POSES.perch.chest[0];
+        blendPoses(pose, POSES.greet, smooth(greeting / 0.5), pose);
+        pose.chest[0] += breath;
+        pose.shoulderR = [pose.shoulderR[0], 0, MathUtils.lerp(-0.22, pose.shoulderR[2], wave)];
+        pose.elbowR = [MathUtils.lerp(-0.25, 0, wave), 0, (pose.elbowR[2] + Math.sin(local * 11) * 0.35) * wave];
       }
       scratch.x.crossVectors(UP, facing).normalize();
       scratch.m.makeBasis(scratch.x, UP, facing);

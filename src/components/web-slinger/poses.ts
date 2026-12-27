@@ -23,85 +23,97 @@ export const JOINTS = [
 export type Joint = (typeof JOINTS)[number];
 export type Pose = Record<Joint, [number, number, number]>;
 
-// Proportions de peluche : membres courts et grosse tête. Les bras se lèvent
-// par le côté (rotation.z), sinon ils traverseraient la tête.
-
-// Debout au bord du toit, tête levée vers le panneau.
+// Accroupi au bord du toit, tête levée vers le panneau.
 const perch: Pose = {
-  spine: [0.06, 0, 0],
-  chest: [0, 0, 0],
-  head: [-0.28, 0, 0],
-  shoulderL: [-0.1, 0, 0.55],
-  elbowL: [-0.35, 0, 0],
-  shoulderR: [-0.1, 0, -0.55],
-  elbowR: [-0.35, 0, 0],
-  hipL: [-0.2, 0, 0.12],
-  kneeL: [0.2, 0, 0],
-  hipR: [-0.2, 0, -0.12],
-  kneeR: [0.2, 0, 0],
+  spine: [0.35, 0, 0],
+  chest: [0.15, 0, 0],
+  head: [-0.75, 0, 0],
+  shoulderL: [-0.85, 0, 0.3],
+  elbowL: [-0.7, 0, 0],
+  shoulderR: [-0.3, 0, -0.12],
+  elbowR: [-0.2, 0, 0],
+  hipL: [-1.7, 0.1, 0.45],
+  kneeL: [2.3, 0, 0],
+  hipR: [-1.45, -0.1, -0.35],
+  kneeR: [2.15, 0, 0],
 };
 
-// Impulsion : bras droit levé pour tirer la toile.
+// Impulsion : bras droit tendu pour tirer la toile.
 const jump: Pose = {
-  spine: [0.05, 0, 0],
+  spine: [0.1, 0, 0],
   chest: [0, 0, 0],
-  head: [-0.15, 0, 0],
-  shoulderL: [0.4, 0, 0.9],
-  elbowL: [-0.3, 0, 0],
-  shoulderR: [0, 0, -2.25],
-  elbowR: [0, 0, 0],
-  hipL: [-0.5, 0, 0.12],
+  head: [-0.25, 0, 0],
+  shoulderL: [0.5, 0, 0.35],
+  elbowL: [-0.5, 0, 0],
+  shoulderR: [-2.9, 0, -0.2],
+  elbowR: [-0.1, 0, 0],
+  hipL: [-0.5, 0, 0.1],
   kneeL: [0.6, 0, 0],
-  hipR: [0.3, 0, -0.12],
+  hipR: [0.25, 0, -0.1],
   kneeR: [0.35, 0, 0],
 };
 
-// Suspendu à la toile, petites pattes ballantes.
+// Suspendu à la toile, jambes décalées.
 const swing: Pose = {
-  spine: [-0.1, 0, 0],
-  chest: [-0.05, 0, 0],
+  spine: [-0.15, 0, 0],
+  chest: [-0.1, 0, 0],
   head: [0.05, 0, 0],
-  shoulderL: [-0.2, 0, 1.5],
-  elbowL: [-0.3, 0, 0],
-  shoulderR: [0, 0, -2.3],
-  elbowR: [0, 0, 0],
-  hipL: [-0.7, 0, 0.2],
-  kneeL: [0.7, 0, 0],
-  hipR: [-0.15, 0, -0.15],
-  kneeR: [0.4, 0, 0],
-};
-
-// En boule pour le salto.
-const flip: Pose = {
-  spine: [0.3, 0, 0],
-  chest: [0.15, 0, 0],
-  head: [0.2, 0, 0],
-  shoulderL: [-1.1, 0, 0.5],
+  shoulderL: [-0.3, 0, 1.25],
   elbowL: [-0.5, 0, 0],
-  shoulderR: [-1.1, 0, -0.5],
-  elbowR: [-0.5, 0, 0],
-  hipL: [-1.35, 0, 0.2],
-  kneeL: [1.2, 0, 0],
-  hipR: [-1.35, 0, -0.2],
-  kneeR: [1.2, 0, 0],
+  shoulderR: [-3.0, 0, -0.15],
+  elbowR: [-0.05, 0, 0],
+  hipL: [-0.8, 0, 0.15],
+  kneeL: [1.3, 0, 0],
+  hipR: [-0.15, 0, -0.1],
+  kneeR: [0.45, 0, 0],
 };
 
-// Réception : genoux pliés, bras écartés pour l'équilibre.
+// Groupé pour le salto.
+const flip: Pose = {
+  spine: [0.5, 0, 0],
+  chest: [0.3, 0, 0],
+  head: [0.3, 0, 0],
+  shoulderL: [-1.2, 0, 0.4],
+  elbowL: [-1.6, 0, 0],
+  shoulderR: [-1.2, 0, -0.4],
+  elbowR: [-1.6, 0, 0],
+  hipL: [-2.1, 0, 0.2],
+  kneeL: [2.4, 0, 0],
+  hipR: [-2.1, 0, -0.2],
+  kneeR: [2.4, 0, 0],
+};
+
+// Réception « super-héros » : main au sol, bras gauche écarté.
 const land: Pose = {
-  spine: [0.3, 0, 0],
-  chest: [0.1, 0, 0],
-  head: [-0.3, 0, 0],
-  shoulderL: [0, 0, 1.45],
-  elbowL: [-0.2, 0, 0],
-  shoulderR: [0, 0, -1.45],
-  elbowR: [-0.2, 0, 0],
-  hipL: [-0.95, 0, 0.3],
-  kneeL: [0.95, 0, 0],
-  hipR: [-0.95, 0, -0.3],
-  kneeR: [0.95, 0, 0],
+  spine: [0.65, 0, 0],
+  chest: [0.2, 0, 0],
+  head: [-0.4, 0, 0],
+  shoulderL: [0.35, 0, 0.95],
+  elbowL: [-0.3, 0, 0],
+  shoulderR: [-0.25, 0, -0.2],
+  elbowR: [-0.1, 0, 0],
+  hipL: [-1.95, 0.1, 0.4],
+  kneeL: [2.45, 0, 0],
+  hipR: [-1.1, -0.1, -0.45],
+  kneeR: [2.45, 0, 0],
 };
 
-export const POSES = { perch, jump, swing, flip, land };
+// Debout, salut de la main droite (dernier arrêt) ; le Director agite l'avant-bras.
+const greet: Pose = {
+  spine: [0.02, 0, 0.05],
+  chest: [-0.04, 0, 0.03],
+  head: [-0.05, 0, -0.08],
+  shoulderL: [0.25, 0, 0.55],
+  elbowL: [-1.1, 0, -0.9],
+  shoulderR: [-0.15, 0, -1.75],
+  elbowR: [0, 0, -1.0],
+  hipL: [-0.12, 0.2, 0.16],
+  kneeL: [0.16, 0, 0],
+  hipR: [0.02, -0.1, -0.08],
+  kneeR: [0.03, 0, 0],
+};
+
+export const POSES = { perch, jump, swing, flip, land, greet };
 export type PoseName = keyof typeof POSES;
 
 export function blendPoses(a: Pose, b: Pose, t: number, out: Pose): Pose {

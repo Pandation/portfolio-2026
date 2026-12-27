@@ -26,13 +26,13 @@ export default function AtelierScene() {
 
   return (
     <div className="relative h-dvh w-full">
-      <Canvas dpr={[1, 2]} camera={{ fov: 32, position: [0, 0.95, 3.4] }}>
+      <Canvas dpr={[1, 2]} camera={{ fov: 32, position: [0, 1.1, 4.9] }}>
         <color attach="background" args={["#2a2f45"]} />
         <hemisphereLight args={["#cdd6ff", "#3a2f3a", 1.1]} />
         <directionalLight position={[2, 4, 4]} intensity={2} />
         <directionalLight position={[-3, 3, -4]} intensity={1.6} color="#c9d4ff" />
         <PosedHero pose={pose} />
-        <OrbitControls target={[0, 0.66, 0]} autoRotate={spin} autoRotateSpeed={3} />
+        <OrbitControls target={[0, 0.85, 0]} autoRotate={spin} autoRotateSpeed={3} />
       </Canvas>
       <div className="absolute inset-x-0 bottom-6 flex flex-wrap justify-center gap-2">
         {NAMES.map((name) => (

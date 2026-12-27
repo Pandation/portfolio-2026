@@ -26,6 +26,10 @@ const UP = new Vector3(0, 1, 0);
 const X_AXIS = new Vector3(1, 0, 0);
 const HERO_SCALE = 1.15;
 const RIM_INTENSITY = 170;
+// Coucou du dernier arrêt, en secondes : attente, durée du geste, répétition.
+const GREET_DELAY = 0.8;
+const GREET_WAVE = 2.4;
+const GREET_PERIOD = 7;
 const WHITE = new Color(1, 1, 1);
 // Plan d'ouverture (voir aussi la position initiale de la caméra dans scene.tsx).
 export const INTRO_CAM = new Vector3(2, 47, 108);
@@ -246,10 +250,32 @@ export function Director({ layout, heroRef, webRef, rimLightRef, keyLightRef }: 
       pose.chest = [pose.chest[0] + Math.sin(time * 2.1) * 0.025, pose.chest[1], pose.chest[2]];
       pose.head = [pose.head[0] + Math.sin(time * 0.7) * 0.04, Math.sin(time * 0.37) * 0.12, pose.head[2]];
       root.position.copy(destination.perch);
-      scratch.x.crossVectors(UP, landingForward).normalize();
-      scratch.m.makeBasis(scratch.x, UP, landingForward);
+      const facing = scratch.ahead.copy(landingForward);
+      let turnSpeed = 10;
+      // Dernier arrêt (contact) : il se retourne d'un petit bond vers la
+      // caméra et fait coucou, puis recommence de temps en temps.
+      const greeting = s.sinceLanding - GREET_DELAY;
+      if (s.current === layout.stops.length - 1 && greeting > 0) {
+        facing.copy(camera.position).sub(destination.perch).setY(0).normalize();
+        turnSpeed = 7;
+        root.position.y += Math.sin(Math.PI * Math.min(greeting / 0.5, 1)) * 0.18;
+        const local = greeting % GREET_PERIOD;
+        const wave = smooth(local / 0.4) * (1 - smooth((local - GREET_WAVE) / 0.5));
+        const swish = Math.sin(local * 11);
+        pose.shoulderR = [
+          MathUtils.lerp(pose.shoulderR[0], 0, wave),
+          0,
+          MathUtils.lerp(pose.shoulderR[2], -2.2 + swish * 0.12, wave),
+        ];
+        pose.elbowR = [MathUtils.lerp(pose.elbowR[0], 0, wave), 0, swish * 0.35 * wave];
+        // Regard vers le visiteur, tête penchée pendant le coucou.
+        const look = smooth(greeting / 0.5);
+        pose.head = [MathUtils.lerp(pose.head[0], -0.12, look), pose.head[1] * (1 - look), 0.12 * wave];
+      }
+      scratch.x.crossVectors(UP, facing).normalize();
+      scratch.m.makeBasis(scratch.x, UP, facing);
       scratch.q.setFromRotationMatrix(scratch.m);
-      root.quaternion.slerp(scratch.q, 1 - Math.exp(-dt * 10));
+      root.quaternion.slerp(scratch.q, 1 - Math.exp(-dt * turnSpeed));
     }
 
     // --- Application de la pose ------------------------------------------

@@ -1,7 +1,7 @@
 import { BoxGeometry, type BufferGeometry, Float32BufferAttribute, MeshStandardMaterial } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { type Block, type CityLayout, LEDGE_HEIGHT, LEDGE_WIDTH, STREET_HALF } from "./layout";
-import { HORIZON } from "./sky";
+import { HAZE, SUN_DIR } from "./sky";
 import { pixelAngle, timeUniform } from "./time";
 
 // ---------------------------------------------------------------------------
@@ -122,7 +122,7 @@ export function buildCityGeometry(layout: CityLayout) {
 export function facadeMaterial() {
   const material = new MeshStandardMaterial({ roughness: 0.88, metalness: 0, emissive: "#ffffff" });
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { uTime: timeUniform, uPixelAngle: pixelAngle, uHorizon: { value: HORIZON } });
+    Object.assign(shader.uniforms, { uTime: timeUniform, uPixelAngle: pixelAngle, uSunDir: { value: SUN_DIR } });
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
@@ -151,7 +151,7 @@ vFace = uv;`,
         `#include <common>
 uniform float uTime;
 uniform float uPixelAngle;
-uniform vec3 uHorizon;
+uniform vec3 uSunDir;
 flat varying vec4 vStyle;
 flat varying float vTop;
 varying vec3 vPos;
@@ -172,10 +172,10 @@ float rectMask(vec2 f, vec2 lo, vec2 hi, vec2 fw) {
 }
 
 vec3 wallTint(float t) {
-  if (t < 0.5) return vec3(0.05, 0.05, 0.056);    // béton
-  if (t < 1.5) return vec3(0.06, 0.028, 0.022);    // brique sombre
-  if (t < 2.5) return vec3(0.068, 0.058, 0.046);   // pierre
-  return vec3(0.032, 0.036, 0.046);                // ardoise
+  if (t < 0.5) return vec3(0.13, 0.085, 0.24);   // violet
+  if (t < 1.5) return vec3(0.3, 0.06, 0.12);     // brique framboise
+  if (t < 2.5) return vec3(0.32, 0.14, 0.12);    // pierre rosée
+  return vec3(0.05, 0.1, 0.24);                  // bleu ardoise
 }`,
       )
       .replace(
@@ -193,7 +193,7 @@ vec2 cellSize = kind < 0.5 ? vec2(2.4, 3.4) : kind < 1.5 ? vec2(1.6, 3.8) : vec2
 vec2 lo = kind < 0.5 ? vec2(0.22, 0.24) : kind < 1.5 ? vec2(0.035, 0.1) : vec2(0.0, 0.3);
 vec2 hi = kind < 0.5 ? vec2(0.78, 0.84) : kind < 1.5 ? vec2(0.965, 0.95) : vec2(1.0, 0.82);
 if (kind > 1.5) wall *= 0.75;
-if (kind > 0.5 && kind < 1.5) wall = vec3(0.03, 0.035, 0.045);
+if (kind > 0.5 && kind < 1.5) wall = vec3(0.07, 0.06, 0.19);
 
 vec2 coord = vec2(vFace.x + seed * 37.0, vPos.y) / cellSize;
 vec2 cell = floor(coord);
@@ -263,28 +263,40 @@ base = mix(base, wall * 1.8, cornice * step(kind, 0.5));
 // Pied d'immeuble plus sombre (occlusion de la rue).
 base *= mix(0.55, 1.0, smoothstep(0.0, 14.0, vPos.y));
 
-vec3 glass = vec3(0.012, 0.015, 0.025);
+vec3 glass = vec3(0.035, 0.02, 0.08);
 float winMix = mix(glassArea * aboveGround, win, detail);
 diffuseColor.rgb = mix(base, glass, winMix);
 
 if (roof) {
   float g = hash3(floor(vPos * 1.7)) * 0.35 + hash3(floor(vPos * 0.23)) * 0.4;
-  diffuseColor.rgb = vec3(0.022, 0.023, 0.027) * (0.7 + g);
+  diffuseColor.rgb = vec3(0.13, 0.07, 0.17) * (0.7 + g);
   glow = vec3(0.0);
   winMix = 0.0;
 }
 if (under) glow = vec3(0.0);
 
-// Reflet du ciel sur les vitres éteintes (fresnel), porté en émissif.
-vec3 viewDir = normalize(vPos - cameraPosition);
-vec3 r = reflect(viewDir, normalize(vObjN));
-float fres = pow(clamp(1.0 - dot(-viewDir, normalize(vObjN)), 0.0, 1.0), 3.0);
-vec3 skyRefl = mix(uHorizon * 1.6, vec3(0.03, 0.035, 0.08), smoothstep(0.0, 0.5, r.y));
-vec3 reflection = skyRefl * (0.25 + fres * 0.9) * winMix * (1.0 - on * detail) * (roof ? 0.0 : 1.0);
+// Soleil rasant en aplat : seuls les étages au-dessus de l'ombre portée par
+// l'autre trottoir le reçoivent, avec une limite franche façon comics.
+vec3 n = normalize(vObjN);
+// Licence graphique : le trottoir opposé est aussi éclairé, en rose.
+float lead = step(0.02, dot(n, uSunDir));
+float shadowLine = mix(25.0, 24.0, lead) + 10.0 * hash3(vec3(seed * 77.0, 1.0, 2.0)) + vFace.x * 0.35;
+float sunlit = max(lead, step(0.5, abs(n.x))) * smoothstep(-0.4, 0.4, vPos.y - shadowLine);
+vec3 sunGlow = (diffuseColor.rgb + vec3(0.05, 0.02, 0.02)) * mix(vec3(3.0, 0.75, 0.75), vec3(3.4, 1.35, 0.5), lead) * sunlit;
+if (roof) sunGlow = vec3(0.12, 0.035, 0.03);
 
-// Lueur chaude de la rue sur les premiers étages.
-vec3 streetBounce = vec3(0.5, 0.28, 0.12) * exp(-vPos.y / 7.0) * 0.12 * (roof ? 0.0 : 1.0);
-vec3 facadeEmissive = glow * 1.15 + reflection + streetBounce;`,
+// Reflet du couchant sur les vitres éteintes (fresnel), porté en émissif.
+vec3 viewDir = normalize(vPos - cameraPosition);
+vec3 r = reflect(viewDir, n);
+float fres = pow(clamp(1.0 - dot(-viewDir, n), 0.0, 1.0), 3.0);
+float toSun = smoothstep(-0.4, 1.0, dot(r, uSunDir));
+vec3 skyRefl = mix(vec3(0.85, 0.2, 0.22), vec3(0.16, 0.06, 0.4), smoothstep(0.0, 0.45, r.y));
+skyRefl = mix(skyRefl * 0.55, vec3(1.2, 0.55, 0.18), toSun * toSun);
+vec3 reflection = skyRefl * (0.3 + fres * 0.8) * winMix * (1.0 - on * detail) * (roof ? 0.0 : 1.0);
+
+// Lueur des écrans de la rue sur les premiers étages.
+vec3 streetBounce = vec3(0.6, 0.12, 0.42) * exp(-vPos.y / 12.0) * 0.2 * (roof ? 0.0 : 1.0);
+vec3 facadeEmissive = glow * 0.9 + reflection + streetBounce + sunGlow;`,
       )
       .replace(
         "#include <roughnessmap_fragment>",
@@ -300,14 +312,14 @@ totalEmissiveRadiance = facadeEmissive;`,
   return material;
 }
 
-// Asphalte mouillé : flaques plus lisses qui reflètent le ciel, et halos des
+// Asphalte humide : flaques qui reflètent le couchant, passages piétons, halos des
 // lampadaires calculés directement dans le shader (étirés dans les flaques,
 // comme un reflet vers la caméra).
 export function asphaltMaterial(zStart: number, lampSpacing: number, lampX: number) {
-  const material = new MeshStandardMaterial({ color: "#07080d", roughness: 0.7, metalness: 0.1, emissive: "#ffffff" });
+  const material = new MeshStandardMaterial({ color: "#2a1c3a", roughness: 0.7, metalness: 0.1, emissive: "#ffffff" });
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, {
-      uHorizon: { value: HORIZON },
+      uHaze: { value: HAZE },
       uLamps: { value: [zStart, lampSpacing, lampX] },
     });
     shader.vertexShader = shader.vertexShader
@@ -318,7 +330,7 @@ export function asphaltMaterial(zStart: number, lampSpacing: number, lampX: numb
         "#include <common>",
         `#include <common>
 varying vec3 vPos;
-uniform vec3 uHorizon;
+uniform vec3 uHaze;
 uniform vec3 uLamps;
 
 float hash2(vec2 p) {
@@ -340,6 +352,10 @@ float n = noise2(vPos.xz * 0.11) * 0.6 + noise2(vPos.xz * 0.37) * 0.3 + noise2(v
 float puddle = smoothstep(0.5, 0.58, n);
 diffuseColor.rgb *= mix(1.0 + (noise2(vPos.xz * 3.0) - 0.5) * 0.4, 0.45, puddle);
 
+// Passages piétons : bandes blanches en travers de l'avenue.
+float crossing = step(mod(vPos.z + 9.0, 46.0), 4.5) * step(abs(vPos.x), 8.6) * step(0.5, fract(vPos.x / 1.5));
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.75, 0.62, 0.7), crossing * 0.9);
+
 // Halos des lampadaires (alternés d'un trottoir à l'autre).
 vec3 toCam = normalize(cameraPosition - vPos);
 vec2 stretch = normalize(toCam.xz + 1e-4);
@@ -357,11 +373,11 @@ for (int j = -1; j <= 1; j++) {
   pools += vec3(1.0, 0.65, 0.35) * exp(-across * across / 0.5 - along * along / 60.0) * puddle * 0.6;
 }
 float fres = pow(clamp(1.0 - toCam.y, 0.0, 1.0), 4.0);
-vec3 asphaltEmissive = pools + uHorizon * puddle * (0.15 + fres * 1.2);`,
+vec3 asphaltEmissive = pools + uHaze * puddle * (0.12 + fres * 0.9);`,
       )
       .replace(
         "#include <roughnessmap_fragment>",
-        "#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.06, puddle);",
+        "#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.45, puddle);",
       )
       .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance = asphaltEmissive;");
   };

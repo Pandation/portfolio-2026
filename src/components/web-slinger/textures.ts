@@ -188,8 +188,8 @@ export function projectPosterTexture(project: Project, index: number) {
   const body = bodyFont();
 
   const bg = ctx.createLinearGradient(0, 0, W, H);
-  bg.addColorStop(0, "#07070d");
-  bg.addColorStop(1, "#141428");
+  bg.addColorStop(0, "#3b0f6b");
+  bg.addColorStop(1, "#ff3d7f");
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, W, H);
 
@@ -312,8 +312,8 @@ export function contactPosterTexture(title: string, email: string) {
   const body = bodyFont();
 
   const bg = ctx.createLinearGradient(0, 0, W, H);
-  bg.addColorStop(0, "#0b0b14");
-  bg.addColorStop(1, "#1d1036");
+  bg.addColorStop(0, "#1b0838");
+  bg.addColorStop(1, "#8a1a6b");
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, W, H);
 
@@ -386,5 +386,116 @@ export function neonSignTexture(text: string, color: string, vertical = false) {
     }
     ctx.fillText(text, W / 2, H / 2 + 4);
   }
+  return toTexture(el);
+}
+
+// --- Publicités de Times Square ----------------------------------------------
+
+type Motif = "burst" | "stripes" | "dots" | "panda" | "bolt" | "rings";
+type Ad = { text: string; bg: string; ink: string; pop: string; motif: Motif };
+
+const ADS: Ad[] = [
+  { text: "PANDA COLA", bg: "#ff1f5a", ink: "#ffffff", pop: "#ffd400", motif: "panda" },
+  { text: "SHIP IT!", bg: "#ffd400", ink: "#1a0630", pop: "#ff3d7f", motif: "burst" },
+  { text: "REACT", bg: "#0a1a5c", ink: "#3df0ff", pop: "#ff2e88", motif: "rings" },
+  { text: "BAMBOO", bg: "#00c26e", ink: "#ffffff", pop: "#0a3b5c", motif: "stripes" },
+  { text: "NEXT.JS", bg: "#f7f2ff", ink: "#14062b", pop: "#ff4d2e", motif: "dots" },
+  { text: "CLAUDE CODE", bg: "#ff6a1f", ink: "#fff4e0", pop: "#7a1fff", motif: "burst" },
+  { text: "DEPLOY", bg: "#7a1fff", ink: "#ffffff", pop: "#00e5ff", motif: "bolt" },
+  { text: "THREE.JS", bg: "#00b8f0", ink: "#14062b", pop: "#ffe600", motif: "stripes" },
+];
+export const AD_COUNT = ADS.length;
+
+function drawMotif(ctx: CanvasRenderingContext2D, w: number, h: number, { motif, pop, bg }: Ad, cx: number, cy: number) {
+  const big = Math.hypot(w, h);
+  ctx.fillStyle = pop;
+  ctx.strokeStyle = pop;
+  if (motif === "burst") {
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + Math.cos(a) * big, cy + Math.sin(a) * big);
+      ctx.lineTo(cx + Math.cos(a + 0.22) * big, cy + Math.sin(a + 0.22) * big);
+      ctx.fill();
+    }
+  } else if (motif === "stripes") {
+    for (let x = -h; x < w; x += 120) {
+      ctx.beginPath();
+      ctx.moveTo(x, h);
+      ctx.lineTo(x + h, 0);
+      ctx.lineTo(x + h + 50, 0);
+      ctx.lineTo(x + 50, h);
+      ctx.fill();
+    }
+  } else if (motif === "dots") {
+    for (let y = 0; y < h; y += 34) {
+      for (let x = (y / 34) % 2 ? 17 : 0; x < w; x += 34) {
+        ctx.beginPath();
+        ctx.arc(x, y, 15 * (y / h), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  } else if (motif === "bolt") {
+    ctx.beginPath();
+    for (const [x, y] of [[0.58, 0], [0.2, 0.56], [0.46, 0.56], [0.36, 1], [0.8, 0.4], [0.54, 0.4], [0.74, 0]]) ctx.lineTo(x * w, y * h);
+    ctx.fill();
+  } else if (motif === "rings") {
+    ctx.lineWidth = 22;
+    for (let r = 40; r < big; r += 70) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  } else {
+    ctx.beginPath();
+    ctx.arc(cx, cy, Math.min(w, h) * 0.42, 0, Math.PI * 2);
+    ctx.fill();
+    drawPanda(ctx, cx, cy + 10, Math.min(w, h) * 0.25, "#14062b", bg === "#ffffff" ? pop : "#ffffff");
+  }
+}
+
+// Planche des publicités : 2 × 4 cases en paysage, 4 × 2 en portrait.
+export function adAtlasTexture(portrait: boolean) {
+  const [cols, rows] = portrait ? [4, 2] : [2, 4];
+  const w = 2048 / cols;
+  const h = 2048 / rows;
+  const [el, ctx] = canvas(2048, 2048);
+  const font = displayFont();
+  ADS.forEach((ad, i) => {
+    ctx.save();
+    ctx.translate((i % cols) * w, Math.floor(i / cols) * h);
+    ctx.beginPath();
+    ctx.rect(0, 0, w, h);
+    ctx.clip();
+    ctx.fillStyle = ad.bg;
+    ctx.fillRect(0, 0, w, h);
+    const panda = ad.motif === "panda";
+    drawMotif(ctx, w, h, ad, portrait ? w / 2 : w * (panda ? 0.22 : 0.5), portrait ? h * 0.3 : h / 2);
+
+    // Lettrage penché avec ombre portée franche, comme un titre de comics.
+    const lines = portrait || panda ? ad.text.split(" ") : [ad.text];
+    const room = portrait ? w * 0.84 : w * (panda ? 0.5 : 0.8);
+    ctx.font = `700 100px ${font}`;
+    const widest = Math.max(...lines.map((line) => ctx.measureText(line).width));
+    const size = Math.min((100 * room) / widest, (h * 0.62) / lines.length);
+    ctx.font = `700 ${size}px ${font}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.lineJoin = "round";
+    ctx.translate(portrait ? w / 2 : w * (panda ? 0.7 : 0.5), portrait ? h * 0.72 : h / 2);
+    ctx.rotate(-0.07);
+    lines.forEach((line, k) => {
+      const y = (k - (lines.length - 1) / 2) * size * 0.95;
+      ctx.lineWidth = size * 0.2;
+      ctx.strokeStyle = ad.bg;
+      ctx.strokeText(line, 0, y);
+      ctx.fillStyle = ad.pop;
+      ctx.fillText(line, size * 0.06, y + size * 0.06);
+      ctx.fillStyle = ad.ink;
+      ctx.fillText(line, 0, y);
+    });
+    ctx.restore();
+  });
   return toTexture(el);
 }

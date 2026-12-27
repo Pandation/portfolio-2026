@@ -12,17 +12,18 @@ import {
 } from "three";
 import { Billboard } from "./billboard";
 import { City } from "./city";
+import { Comic } from "./comic";
 import { Director, INTRO_CAM } from "./director";
 import { Hero } from "./hero";
-import { Rain } from "./rain";
 import { Web } from "./web";
-import { HORIZON, Searchlights, Sky } from "./sky";
+import { HAZE, Sky, SUN_DIR } from "./sky";
 import { pixelAngle, timeUniform } from "./time";
 import { buildLayout } from "./layout";
 import type { Slide } from "./slides";
 import { useSlingerState } from "./store";
 
-const NIGHT = "#070914";
+const DUSK = "#1c0d33";
+const SUN_POSITION = SUN_DIR.clone().multiplyScalar(100);
 
 type Props = {
   slides: Slide[];
@@ -48,13 +49,11 @@ function World({ slides, contact }: Props) {
 
   return (
     <>
-      <color attach="background" args={[NIGHT]} />
-      <fog attach="fog" args={[HORIZON, 80, 400]} />
+      <color attach="background" args={[DUSK]} />
+      <fog attach="fog" args={[HAZE, 70, 460]} />
       <Sky />
-      <Searchlights />
-      <Rain />
-      <hemisphereLight args={["#4a5a8c", "#1a0f14", 0.4]} />
-      <directionalLight position={[-60, 120, 40]} intensity={0.4} color="#9db4ff" />
+      <hemisphereLight args={["#b07ae0", "#7a2f5a", 1.5]} />
+      <directionalLight position={SUN_POSITION} intensity={2.4} color="#ff9a4d" />
       <pointLight ref={rim} color="#e8ecff" intensity={170} distance={55} decay={1.6} position={[0, 40, 0]} />
       <pointLight ref={key} color="#ffe2c4" intensity={9} distance={14} decay={1.2} />
 
@@ -92,8 +91,9 @@ export default function Scene(props: Props) {
       <PerformanceMonitor onDecline={() => setDpr(1)} onIncline={() => setDpr(1.75)} />
       <World {...props} />
       <EffectComposer multisampling={4}>
-        <Bloom mipmapBlur intensity={0.85} luminanceThreshold={0.9} luminanceSmoothing={0.2} />
-        <Vignette offset={0.25} darkness={0.75} />
+        <Comic />
+        <Bloom mipmapBlur intensity={0.4} luminanceThreshold={1} luminanceSmoothing={0.2} />
+        <Vignette offset={0.3} darkness={0.5} />
       </EffectComposer>
     </Canvas>
   );

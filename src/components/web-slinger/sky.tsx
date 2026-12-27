@@ -2,25 +2,19 @@
 
 import { useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
-import {
-  AdditiveBlending,
-  BackSide,
-  Color,
-  CylinderGeometry,
-  DoubleSide,
-  type Mesh,
-  ShaderMaterial,
-  Vector3,
-} from "three";
+import { AdditiveBlending, BackSide, Color, DoubleSide, type Mesh, ShaderMaterial, Vector3 } from "three";
 import { timeUniform } from "./time";
 
 // ---------------------------------------------------------------------------
-// Ciel de nuit en shader : dégradé zénith → halo orangé de la ville à
-// l'horizon, nuages éclairés par en dessous, étoiles et lune. Le brouillard
-// de la scène reprend la couleur de l'horizon pour fondre la skyline dedans.
+// Ciel de coucher de soleil façon comics : dégradé en aplats (zénith violet →
+// magenta → orange), soleil géant dans l'axe de l'avenue et nuages découpés
+// en trois tons. Le brouillard, plus rose que l'horizon, transforme la
+// skyline en silhouettes.
 // ---------------------------------------------------------------------------
 
-export const HORIZON = new Color("#2a1d3a");
+export const HAZE = new Color("#c4517f");
+// Dans l'axe de l'avenue (-Z), à peine décalé pour éclairer un seul trottoir.
+export const SUN_DIR = new Vector3(0.05, 0.17, -1).normalize();
 
 const vertexShader = /* glsl */ `
 varying vec3 vDir;
@@ -32,8 +26,7 @@ void main() {
 
 const fragmentShader = /* glsl */ `
 uniform float uTime;
-uniform vec3 uHorizon;
-uniform vec3 uMoonDir;
+uniform vec3 uSunDir;
 varying vec3 vDir;
 
 float hash(vec2 p) {
@@ -52,7 +45,7 @@ float noise(vec2 p) {
 float fbm(vec2 p) {
   float v = 0.0;
   float a = 0.5;
-  for (int i = 0; i < 5; i++) {
+  for (int i = 0; i < 4; i++) {
     v += a * noise(p);
     p = p * 2.03 + 17.1;
     a *= 0.5;
@@ -60,48 +53,43 @@ float fbm(vec2 p) {
   return v;
 }
 
+vec3 ramp(float h) {
+  vec3 c = mix(vec3(1.0, 0.36, 0.07), vec3(1.0, 0.17, 0.13), smoothstep(0.0, 0.16, h));
+  c = mix(c, vec3(0.72, 0.07, 0.26), smoothstep(0.14, 0.32, h));
+  c = mix(c, vec3(0.2, 0.04, 0.33), smoothstep(0.3, 0.58, h));
+  return mix(c, vec3(0.05, 0.03, 0.2), smoothstep(0.55, 0.95, h));
+}
+
 void main() {
   vec3 dir = normalize(vDir);
-  float h = dir.y;
+  float h = max(dir.y, 0.0);
 
-  // Dégradé : zénith bleu nuit, halo violet puis orange sodium au ras de l'horizon.
-  vec3 zenith = vec3(0.012, 0.016, 0.045);
-  vec3 mid = vec3(0.05, 0.045, 0.12);
-  vec3 glow = vec3(0.42, 0.2, 0.16);
-  vec3 col = mix(uHorizon, mid, smoothstep(0.0, 0.18, h));
-  col = mix(col, zenith, smoothstep(0.15, 0.7, h));
-  col += glow * exp(-max(h, 0.0) * 14.0) * 0.55;
+  // Aplats : le dégradé est en partie quantifié, comme des encres superposées.
+  float wobble = (noise(dir.xz * 5.0) - 0.5) * 0.03;
+  float steps = 14.0;
+  float q = (floor((h + wobble) * steps) + 0.5) / steps;
+  vec3 col = mix(ramp(h), ramp(max(q, 0.0)), 0.6);
 
-  // Nuages : couche plane projetée, éclairée par la ville (dessous orangé).
-  if (h > 0.0) {
-    vec2 uv = dir.xz / (h + 0.08) * 1.4 + vec2(uTime * 0.004, uTime * 0.0015);
-    float c = fbm(uv);
-    float cover = smoothstep(0.48, 0.8, c);
-    vec3 lit = mix(vec3(0.16, 0.1, 0.14), vec3(0.45, 0.24, 0.2), exp(-h * 6.0));
-    float fade = smoothstep(0.0, 0.05, h) * (1.0 - smoothstep(0.55, 0.9, h));
-    col = mix(col, lit * (0.5 + c * 0.6), cover * fade * 0.85);
+  // Soleil : disque net, deux auréoles en aplat et rayons larges.
+  float a = acos(clamp(dot(dir, uSunDir), -1.0, 1.0));
+  vec2 sp = vec2(dir.x - uSunDir.x, dir.y - uSunDir.y);
+  float ray = step(0.5, fract(atan(sp.y, sp.x) / 6.28318 * 18.0 + uTime * 0.006));
+  col += vec3(0.45, 0.1, 0.02) * ray * exp(-a * 3.2) * 0.35;
+  col = mix(col, vec3(1.0, 0.26, 0.1), (1.0 - smoothstep(0.235, 0.239, a)) * 0.5);
+  col = mix(col, vec3(1.0, 0.38, 0.08), (1.0 - smoothstep(0.17, 0.174, a)) * 0.7);
 
-    // Étoiles : masquées par les nuages et par la pollution lumineuse en bas.
-    vec2 sp = dir.xz / (h + 0.3) * 260.0;
-    vec2 cell = floor(sp);
-    float r = hash(cell);
-    vec2 offset = vec2(hash(cell + 1.7), hash(cell + 9.2)) - 0.5;
-    float star = smoothstep(0.12, 0.0, length(fract(sp) - 0.5 - offset * 0.6)) * step(0.965, r);
-    float twinkle = 0.6 + 0.4 * sin(uTime * (1.5 + r * 4.0) + r * 40.0);
-    col += vec3(0.85, 0.9, 1.0) * star * twinkle * smoothstep(0.12, 0.45, h) * (1.0 - cover) * 0.9;
-  }
+  // Nuages étirés à l'horizontale : bord net, ventre doré, sommet violet.
+  float az = atan(dir.x, -dir.z);
+  vec2 uv = vec2(az * 3.2 + uTime * 0.004, h * 13.0);
+  float c = fbm(uv);
+  float below = fbm(uv - vec2(0.0, 0.35));
+  float cover = smoothstep(0.53, 0.545, c) * smoothstep(0.03, 0.1, h) * (1.0 - smoothstep(0.55, 0.8, h));
+  vec3 cloud = mix(vec3(0.45, 0.06, 0.33), vec3(0.95, 0.2, 0.25), step(0.6, c));
+  cloud = mix(cloud, vec3(1.0, 0.6, 0.25), step(below, 0.5));
+  vec3 sun = vec3(1.3, 0.85, 0.22);
+  col = mix(col, sun, 1.0 - smoothstep(0.115, 0.118, a));
+  col = mix(col, cloud, cover * 0.85);
 
-  // Lune et son halo.
-  float m = dot(dir, uMoonDir);
-  float disc = smoothstep(0.99955, 0.99975, m);
-  vec2 mp = vec2(dot(dir, normalize(cross(uMoonDir, vec3(0, 1, 0)))), dir.y - uMoonDir.y) * 900.0;
-  float maria = fbm(mp * 0.08);
-  col = mix(col, vec3(1.5, 1.45, 1.35) * (0.82 + maria * 0.3), disc);
-  col += vec3(0.5, 0.55, 0.75) * pow(max(m, 0.0), 900.0) * 0.5;
-  col += vec3(0.25, 0.28, 0.4) * pow(max(m, 0.0), 40.0) * 0.12;
-
-  // Léger grain pour éviter le banding du dégradé.
-  col += (hash(gl_FragCoord.xy + fract(uTime)) - 0.5) / 255.0;
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -115,8 +103,7 @@ export function Sky() {
         fragmentShader,
         uniforms: {
           uTime: timeUniform,
-          uHorizon: { value: HORIZON },
-          uMoonDir: { value: new Vector3(-0.35, 0.42, -0.84).normalize() },
+          uSunDir: { value: SUN_DIR },
         },
         side: BackSide,
         depthWrite: false,
@@ -172,46 +159,4 @@ export function beamMaterial(color: Color, strength: number) {
     side: DoubleSide,
     fog: false,
   });
-}
-
-const SEARCHLIGHTS = [
-  { position: [-70, 150, -200], tilt: 0.45, speed: 0.11, phase: 0.8 },
-  { position: [75, 165, -300], tilt: 0.38, speed: -0.08, phase: 2.6 },
-  { position: [-90, 170, -420], tilt: 0.5, speed: 0.07, phase: 4 },
-] as const;
-
-// Projecteurs de DCA qui balaient le ciel depuis les toits de la skyline.
-export function Searchlights() {
-  const refs = useRef<(Mesh | null)[]>([]);
-  const geometry = useMemo(() => {
-    // Pointe à l'origine, ouverture vers +Y ; uv.y = 0 à la pointe.
-    return new CylinderGeometry(9, 0.4, 260, 24, 1, true).translate(0, 130, 0);
-  }, []);
-  const material = useMemo(() => beamMaterial(new Color(0.6, 0.66, 0.9), 0.32), []);
-
-  useFrame(({ clock }) => {
-    SEARCHLIGHTS.forEach((light, i) => {
-      const mesh = refs.current[i];
-      if (!mesh) return;
-      const a = light.phase + clock.elapsedTime * light.speed;
-      mesh.rotation.set(light.tilt * (1 + 0.25 * Math.sin(a * 1.7)), a, 0, "YXZ");
-    });
-  });
-
-  return (
-    <group>
-      {SEARCHLIGHTS.map((light, i) => (
-        <mesh
-          key={i}
-          ref={(el) => {
-            refs.current[i] = el;
-          }}
-          position={light.position as unknown as [number, number, number]}
-          geometry={geometry}
-          material={material}
-          frustumCulled={false}
-        />
-      ))}
-    </group>
-  );
 }

@@ -17,6 +17,7 @@ import {
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { asphaltMaterial, buildCityGeometry, facadeMaterial } from "./facade";
 import { type CityLayout, STREET_HALF } from "./layout";
+import { Screens } from "./screens";
 import { neonSignTexture } from "./textures";
 
 function seededRandom(seed: number) {
@@ -82,7 +83,7 @@ function WaterTowers({ layout }: { layout: CityLayout }) {
 
   return (
     <instancedMesh ref={ref} args={[geometry, undefined, spots.length]}>
-      <meshStandardMaterial color="#3a2a22" roughness={0.9} />
+      <meshStandardMaterial color="#7a3b3a" roughness={0.9} />
     </instancedMesh>
   );
 }
@@ -169,7 +170,7 @@ function RoofClutter({ layout }: { layout: CityLayout }) {
   return (
     <group>
       <mesh geometry={geometry}>
-        <meshStandardMaterial color="#1c1e26" roughness={0.75} metalness={0.3} />
+        <meshStandardMaterial color="#4a3a63" roughness={0.75} metalness={0.3} />
       </mesh>
       <instancedMesh ref={beaconRef} args={[undefined, undefined, Math.max(beacons.length, 1)]}>
         <sphereGeometry args={[0.45, 8, 6]} />
@@ -217,7 +218,7 @@ function Street({ layout }: { layout: CityLayout }) {
       {[-1, 1].map((side) => (
         <mesh key={side} position={[side * (STREET_HALF - 1.5), 0.12, midZ]}>
           <boxGeometry args={[3, 0.24, length]} />
-          <meshStandardMaterial color="#171922" roughness={0.8} />
+          <meshStandardMaterial color="#3d2c50" roughness={0.8} />
         </mesh>
       ))}
       <instancedMesh ref={dashRef} args={[undefined, undefined, dashes]}>
@@ -226,30 +227,30 @@ function Street({ layout }: { layout: CityLayout }) {
       </instancedMesh>
       <instancedMesh ref={lampRef} args={[undefined, undefined, lampCount]}>
         <cylinderGeometry args={[0.1, 0.12, 7, 6]} />
-        <meshStandardMaterial color="#20222c" />
+        <meshStandardMaterial color="#2a1c3f" />
       </instancedMesh>
       <instancedMesh ref={bulbRef} args={[undefined, undefined, lampCount]}>
         <boxGeometry args={[1.4, 0.18, 0.4]} />
-        <meshBasicMaterial color={new Color(3, 2.6, 1.9)} toneMapped={false} />
+        <meshBasicMaterial color={new Color(2, 1.5, 0.9)} toneMapped={false} />
       </instancedMesh>
     </group>
   );
 }
 
-// Phares et feux arrière qui défilent dans l'avenue.
+// Taxis jaunes et voitures qui défilent dans l'avenue, jusqu'à la tour centrale.
 function Traffic({ layout }: { layout: CityLayout }) {
   const COUNT = 46;
   const ref = useRef<InstancedMesh>(null);
   const bodyRef = useRef<InstancedMesh>(null);
   const cars = useMemo(() => {
     const rand = seededRandom(42);
-    const length = layout.zStart - layout.zEnd;
+    const length = layout.zStart - layout.hub.z1;
     return Array.from({ length: COUNT }, (_, i) => {
       const towardCamera = i % 2 === 0;
       return {
         towardCamera,
         x: (towardCamera ? -1 : 1) * (2.2 + (rand() < 0.5 ? 0 : 3.4)),
-        z: layout.zEnd + rand() * length,
+        z: layout.hub.z1 + rand() * length,
         speed: 14 + rand() * 12,
       };
     });
@@ -262,6 +263,11 @@ function Traffic({ layout }: { layout: CityLayout }) {
     const tail = new Color(3, 0.15, 0.1);
     cars.forEach((car, i) => mesh.setColorAt(i, car.towardCamera ? head : tail));
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    const bodies = bodyRef.current;
+    if (!bodies) return;
+    const paints = ["#ffb400", "#ffb400", "#e8336d", "#ffb400", "#3a5bd9"].map((p) => new Color(p));
+    cars.forEach((_, i) => bodies.setColorAt(i, paints[i % paints.length]));
+    if (bodies.instanceColor) bodies.instanceColor.needsUpdate = true;
   }, [cars]);
 
   // Position calculée à partir du temps : pas d'état à faire évoluer.
@@ -269,12 +275,13 @@ function Traffic({ layout }: { layout: CityLayout }) {
     const mesh = ref.current;
     const bodies = bodyRef.current;
     if (!mesh || !bodies) return;
-    const length = layout.zStart - layout.zEnd;
+    const end = layout.hub.z1;
+    const length = layout.zStart - end;
     const matrix = new Matrix4();
     cars.forEach((car, i) => {
       const dir = car.towardCamera ? 1 : -1;
       const travelled = dir * car.speed * clock.elapsedTime;
-      const z = layout.zEnd + ((((car.z - layout.zEnd + travelled) % length) + length) % length);
+      const z = end + ((((car.z - end + travelled) % length) + length) % length);
       mesh.setMatrixAt(i, matrix.makeTranslation(car.x, 0.7, z));
       // Carrosserie derrière les phares (ou devant les feux arrière).
       bodies.setMatrixAt(i, matrix.makeTranslation(car.x, 0.75, z - dir * 2.2));
@@ -291,7 +298,7 @@ function Traffic({ layout }: { layout: CityLayout }) {
       </instancedMesh>
       <instancedMesh ref={bodyRef} args={[undefined, undefined, COUNT]}>
         <boxGeometry args={[1.85, 1.2, 4.3]} />
-        <meshStandardMaterial color="#14161d" roughness={0.3} metalness={0.6} />
+        <meshStandardMaterial roughness={0.6} />
       </instancedMesh>
     </group>
   );
@@ -403,6 +410,7 @@ export function City({ layout }: { layout: CityLayout }) {
       <Street layout={layout} />
       <Traffic layout={layout} />
       <NeonSigns layout={layout} />
+      <Screens layout={layout} />
     </group>
   );
 }

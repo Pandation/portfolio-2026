@@ -26,6 +26,8 @@ const UP = new Vector3(0, 1, 0);
 const X_AXIS = new Vector3(1, 0, 0);
 const HERO_SCALE = 1.15;
 const RIM_INTENSITY = 170;
+// Cadence des poses du héros (images par seconde).
+const POSE_FPS = 12;
 // Coucou du dernier arrêt, en secondes : attente, durée du geste, répétition.
 const GREET_DELAY = 0.8;
 const GREET_WAVE = 2.4;
@@ -111,6 +113,7 @@ export function Director({ layout, heroRef, webRef, rimLightRef, keyLightRef }: 
     roll: 0,
     shake: 0,
     landed: false,
+    poseTick: -1,
     lookTarget: INTRO_LOOK.clone(),
     forward: new Vector3(0, 0, -1),
   });
@@ -280,8 +283,14 @@ export function Director({ layout, heroRef, webRef, rimLightRef, keyLightRef }: 
 
     // --- Application de la pose ------------------------------------------
     root.scale.setScalar(HERO_SCALE);
-    for (const name of JOINTS) {
-      joints[name].rotation.set(pose[name][0], pose[name][1], pose[name][2]);
+    // Animation « en deux temps » : la pose tient 1/12 s pendant que le
+    // déplacement et la caméra restent fluides, comme dans un dessin animé.
+    const poseTick = Math.floor(state.clock.elapsedTime * POSE_FPS);
+    if (poseTick !== s.poseTick) {
+      s.poseTick = poseTick;
+      for (const name of JOINTS) {
+        joints[name].rotation.set(pose[name][0], pose[name][1], pose[name][2]);
+      }
     }
 
     // Ancrage au sol : on descend le bassin pour que le pied le plus bas

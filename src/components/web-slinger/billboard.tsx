@@ -122,7 +122,7 @@ export function Billboard({ slide, index, layout, active, contact }: Props) {
       const toCamera = Math.atan2(camera.position.x - layout.center.x, camera.position.z - layout.center.z);
       const facing = MathUtils.smoothstep(Math.cos(toCamera - layout.yaw), 0.35, 0.8);
       const u = beam.uniforms.uStrength;
-      u.value += ((active ? 0.22 : 0.07) * facing - u.value) * (1 - Math.exp(-delta * 3));
+      u.value += ((active ? 0.06 : 0.02) * facing - u.value) * (1 - Math.exp(-delta * 3));
     }
   });
 

@@ -50,6 +50,8 @@ export type CityLayout = {
   anchors: Vector3[];
   intro: { from: Vector3; anchor: Vector3 };
   blocks: Block[];
+  // Tour centrale façon Times Square, au bout de l'avenue (face couverte d'écrans).
+  hub: Block;
   zStart: number;
   zEnd: number;
 };
@@ -189,5 +191,9 @@ export function buildLayout(count: number): CityLayout {
     }
   }
 
-  return { stops, anchors, intro, blocks, zStart, zEnd };
+  const hubZ = -(count - 1) * SPACING - 95;
+  const hub: Block = { x0: -6.5, x1: 6.5, z0: hubZ - 16, z1: hubZ, height: 72, role: "skyline" };
+  blocks.push(hub);
+
+  return { stops, anchors, intro, blocks, hub, zStart, zEnd };
 }
